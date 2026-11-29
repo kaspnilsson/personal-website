@@ -2,7 +2,7 @@ import { cookieValue, csrfToken, validSession } from '@/lib/fieldnotes/auth.mjs'
 import { json } from '@/lib/fieldnotes/http.mjs';
 import { sharedAuthentication as authentication } from '@/lib/fieldnotes/shared-auth.mjs';
 import { houseSnapshot } from '@/lib/fieldnotes/houses/server';
-import { consumeSyncNonce, liveState, syncSignatureNonce } from '@/lib/fieldnotes/houses/runtime.mjs';
+import { consumeSyncNonce, decisionSummary, liveState, syncSignatureNonce } from '@/lib/fieldnotes/houses/runtime.mjs';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -21,7 +21,8 @@ export async function GET(request: Request) {
     const snap = houseSnapshot();
     const live = await liveState(store, snap.listings.map((l) => l.id));
     if (!browser) return json({ exportedAt: snap.exportedAt, ...live });
-    return json({ ...snap, live, token: csrfToken(key, session) });
+    const decisions = Object.fromEntries(Object.entries(live.decisions).map(([id, rec]) => [id, decisionSummary(rec, snap.exportedAt)]));
+    return json({ ...snap, live: { ...live, decisions }, token: csrfToken(key, session) });
   } catch {
     return json({ error: 'The house shortlist is temporarily unavailable.' }, 503);
   }

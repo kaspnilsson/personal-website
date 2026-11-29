@@ -40,12 +40,13 @@ export function consumeSyncNonce(store, nonce) {
 }
 
 export function validateDecision(value, reasonIds) {
-  const { id, decision, reasons = [], note = '' } = value ?? {};
+  const { id, decision, reasons = [], note = '', keepNote = '' } = value ?? {};
   if (typeof id !== 'string' || !/^redfin:\d{1,12}$/.test(id)) return null;
   if (!DECISIONS.has(decision)) return null;
   if (!Array.isArray(reasons) || reasons.length > 16 || !reasons.every((r) => typeof r === 'string' && reasonIds.includes(r))) return null;
   if (typeof note !== 'string' || note.length > 2000) return null;
-  return { id, decision, reasons, note: note.trim() };
+  if (typeof keepNote !== 'string' || keepNote.length > 2000) return null;
+  return { id, decision, reasons, note: note.trim(), keepNote: keepNote.trim() };
 }
 
 async function update(store, key, fallback, mutate) {
@@ -65,17 +66,20 @@ export class HouseWriteError extends Error {
   constructor(code) { super(code); this.code = code; }
 }
 
-// Timestamps are taken inside the compare-and-swap, so a retried write gets a time later
-// than any event already committed. Event order in the array is the commit order.
+// Timestamps are taken inside the compare-and-swap and never go backwards within a
+// record, even on a worker with a slower clock. Event order is the commit order (`rev`).
+const later = (a, b) => (a && a >= b ? new Date(Date.parse(a) + 1).toISOString() : b);
 export function saveDecision(store, input) {
   return update(store, decisionKey(input.id), { revision: 0, state: null, events: [] }, (rec) => {
-    const at = new Date().toISOString();
     const events = rec.events ?? [];
+    const at = later(events.at(-1)?.at, new Date().toISOString());
     // Never drop history: the PC may not have synced it yet.
     if (events.length >= MAX_EVENTS_PER_HOUSE) throw new HouseWriteError('history-full');
     const event = { eventId: crypto.randomUUID(), id: input.id, decision: input.decision, reasons: input.reasons, note: input.note, at, rev: (rec.revision ?? 0) + 1, via: 'hosted' };
     rec.events = [...events, event];
-    rec.state = input.decision === 'clear' ? null : { decision: input.decision, reasons: input.reasons, note: input.note || rec.state?.note || '', at };
+    // keepNote: the note the page showed for this house (it may come from the snapshot,
+    // newer than this record). The event itself carries only newly typed text.
+    rec.state = input.decision === 'clear' ? null : { decision: input.decision, reasons: input.reasons, note: input.note || input.keepNote || rec.state?.note || '', at };
     return rec;
   });
 }
@@ -93,23 +97,23 @@ export function addCrawlRequest(store, { note, zips }, doneIds = []) {
 }
 
 /**
- * Field-level preference edits. Each changed field carries the value the page loaded
- * (`base`); if another tab has since stored a different value for that field, reject.
+ * Field-level preference edits, last write wins per field. Each stored field keeps its own
+ * timestamp so the page and the PC can compare it with the snapshot's field timestamp.
  */
-export function saveProfileEdits(store, { weights = {}, gates = {}, base = {} }) {
+export function saveProfileEdits(store, { weights = {}, gates = {} }) {
   return update(store, profileKey, { revision: 0, weights: {}, gates: {} }, (rec) => {
-    const stale = (stored, loaded) => stored !== undefined && JSON.stringify(stored) !== JSON.stringify(loaded);
-    for (const [k, v] of Object.entries(weights)) {
-      if (stale(rec.weights?.[k], base.weights?.[k])) throw new HouseWriteError('stale');
-      rec.weights = { ...rec.weights, [k]: v };
-    }
-    for (const [k, v] of Object.entries(gates)) {
-      if (stale(rec.gates?.[k], base.gates?.[k])) throw new HouseWriteError('stale');
-      rec.gates = { ...rec.gates, [k]: v };
-    }
-    rec.at = new Date().toISOString();
+    const at = new Date().toISOString();
+    for (const [k, value] of Object.entries(weights)) rec.weights = { ...rec.weights, [k]: { value, at } };
+    for (const [k, g] of Object.entries(gates)) rec.gates = { ...rec.gates, [k]: { value: g.value, mode: g.mode, at } };
+    rec.at = at;
     return rec;
   });
+}
+
+/** Browser view of a decision record: current state and ordering facts, not the full history. */
+export function decisionSummary(rec, since) {
+  const events = rec.events ?? [];
+  return { state: rec.state ?? null, lastAt: events.at(-1)?.at ?? null, rev: rec.revision ?? 0, unsyncedNotes: events.filter((e) => e.note && e.at > since).length };
 }
 
 export async function liveState(store, ids) {

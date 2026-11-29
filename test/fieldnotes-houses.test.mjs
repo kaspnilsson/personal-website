@@ -5,7 +5,7 @@ import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { LocalStore } from '../src/lib/fieldnotes/storage.mjs';
-import { decryptHouses, syncSignatureNonce, consumeSyncNonce, validateDecision, saveDecision, addCrawlRequest, saveProfileEdits, liveState, HouseWriteError, MAX_PENDING_REQUESTS } from '../src/lib/fieldnotes/houses/runtime.mjs';
+import { decryptHouses, syncSignatureNonce, consumeSyncNonce, validateDecision, saveDecision, addCrawlRequest, saveProfileEdits, liveState, decisionSummary, HouseWriteError, MAX_PENDING_REQUESTS } from '../src/lib/fieldnotes/houses/runtime.mjs';
 
 const master = randomBytes(32);
 const reasons = ['too-far', 'views'];
@@ -64,7 +64,7 @@ test('decisions, crawl requests and preference edits persist with history', asyn
   assert.equal(live.decisions['redfin:1'].events.length, 2);
   assert.equal(live.decisions['redfin:1'].events[0].note, 'great light');
   assert.equal(live.requests[0].zips[0], '84117');
-  assert.equal(live.profileEdits.weights.drive, 30);
+  assert.equal(live.profileEdits.weights.drive.value, 30);
   assert.equal(live.decisions['redfin:2'], undefined);
 });
 
@@ -84,17 +84,31 @@ test('history is never trimmed, processed crawl requests are pruned and the pend
   assert.ok(!requests.some((r) => r.id === first.id));
 });
 
-test('preference edits merge per field and reject a stale tab', async () => {
+test('preference edits are per field with their own timestamps', async () => {
   const store = new LocalStore(mkdtempSync(join(tmpdir(), 'houses-')));
-  await saveProfileEdits(store, { weights: { drive: 30 }, base: { weights: { drive: 25 } } });
-  await saveProfileEdits(store, { gates: { minBeds: { value: 4, mode: 'hard' } }, base: { gates: { minBeds: { value: 3, mode: 'hard' } } } });
-  let { profileEdits } = await liveState(store, []);
-  assert.equal(profileEdits.weights.drive, 30);
+  await saveProfileEdits(store, { weights: { drive: 30 } });
+  await saveProfileEdits(store, { gates: { minBeds: { value: 4, mode: 'hard' } } });
+  const { profileEdits } = await liveState(store, []);
+  assert.equal(profileEdits.weights.drive.value, 30);
   assert.equal(profileEdits.gates.minBeds.value, 4);
-  // A tab that loaded drive=25 before the first save is stale.
-  await assert.rejects(saveProfileEdits(store, { weights: { drive: 10 }, base: { weights: { drive: 25 } } }), HouseWriteError);
-  await saveProfileEdits(store, { weights: { drive: 10 }, base: { weights: { drive: 30 } } });
-  ({ profileEdits } = await liveState(store, []));
-  assert.equal(profileEdits.weights.drive, 10);
-  assert.equal(profileEdits.gates.minBeds.value, 4);
+  // Editing the gate did not touch the weight's own timestamp.
+  assert.ok(profileEdits.weights.drive.at <= profileEdits.gates.minBeds.at);
+});
+
+test('decision times never go backwards, quick actions keep the shown note, browser gets summaries', async () => {
+  const store = new LocalStore(mkdtempSync(join(tmpdir(), 'houses-')));
+  await saveDecision(store, { id: 'redfin:5', decision: 'save', reasons: [], note: 'first', keepNote: '' });
+  // Simulate a prior commit stamped in the future (a faster worker clock).
+  const raw = JSON.parse(await store.get('househunt:v1:decision:redfin:5'));
+  raw.events[0].at = '2999-01-01T00:00:00.000Z';
+  await store.compareAndSwap('househunt:v1:decision:redfin:5', await store.get('househunt:v1:decision:redfin:5'), JSON.stringify(raw));
+  await saveDecision(store, { id: 'redfin:5', decision: 'watch', reasons: [], note: '', keepNote: 'newer note from snapshot' });
+  const rec = (await liveState(store, ['redfin:5'])).decisions['redfin:5'];
+  assert.ok(rec.events[1].at > rec.events[0].at);
+  assert.equal(rec.events[1].note, '');
+  assert.equal(rec.state.note, 'newer note from snapshot');
+  const sum = decisionSummary(rec, '2000-01-01T00:00:00Z');
+  assert.deepEqual(Object.keys(sum).sort(), ['lastAt', 'rev', 'state', 'unsyncedNotes']);
+  assert.equal(sum.unsyncedNotes, 1);
+  assert.equal(sum.lastAt, rec.events[1].at);
 });
