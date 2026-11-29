@@ -4,7 +4,7 @@
 import { $, esc, toast, newId } from './util.js';
 
 export function initDeck(core) {
-  const { adapter, state, byId } = core;
+  const { adapter, byId } = core;
   const pairwise = adapter.pairwise ?? null;
   let queue = null;
   const undoStack = [];
@@ -18,8 +18,10 @@ export function initDeck(core) {
   /** A pair that is informative: similar overall score, different strengths, not asked before. */
   function pickPair() {
     if (!pairwise) return null;
-    const done = new Set([...pairwise.donePairs().map(([a, b]) => pairKey(a, b)), ...sessionPairs]);
-    const pool = state.items.filter((m) => eligible(m) && m.status !== 'pass' && Number.isFinite(m.score?.value))
+    const queued = (queue ?? []).filter((it) => it.type === 'ab').map((it) => pairKey(it.a, it.b));
+    const done = new Set([...pairwise.donePairs().map(([a, b]) => pairKey(a, b)), ...sessionPairs, ...queued]);
+    // Pairs come from the view you are in (and its search), like the rest of the deck.
+    const pool = core.rows().filter((m) => eligible(m) && m.status !== 'pass' && Number.isFinite(m.score?.value))
       .sort((a, b) => b.score.value - a.score.value).slice(0, 30);
     const cands = [];
     for (let i = 0; i < pool.length; i++) {
@@ -42,7 +44,6 @@ export function initDeck(core) {
     const top = cands.slice(0, 12);
     if (!top.length) return null;
     const [, a, b] = top[Math.floor(Math.random() * top.length)];
-    sessionPairs.add(pairKey(a, b));
     return Math.random() < 0.5 ? { type: 'ab', a, b } : { type: 'ab', a: b, b: a };
   }
 
@@ -85,14 +86,17 @@ export function initDeck(core) {
 
   function render() {
     queue ??= build();
-    queue = queue.filter((it) => (it.type === 'ab' ? byId(it.a) && byId(it.b) : byId(it.id) && !byId(it.id).status));
+    queue = queue.filter((it) => (it.type === 'ab'
+      ? byId(it.a) && byId(it.b) && !sessionPairs.has(pairKey(it.a, it.b)) || it === queue[0]
+      : byId(it.id) && !byId(it.id).status));
     const [top, next] = queue;
+    if (top?.type === 'ab') sessionPairs.add(pairKey(top.a, top.b)); // reserved once shown
     const undoBtn = `<button data-swipe="undo" class="round small" aria-label="Undo" ${undoStack.length ? '' : 'disabled'}>↶</button>`;
     const meta = `<div class="deck-meta"><span>${remaining()} to rate${pairwise ? ` · ${pairwise.count()} this-or-that picks` : ''}</span>${pairwise ? '<button data-more-ab class="text-button">More this-or-that</button>' : ''}</div>`;
     const el = $('#deck');
     if (!top) {
       el.innerHTML = `<div class="deck-empty"><h2>You're caught up</h2><p>Every ${esc(adapter.noun[0])} in reach has a call.${pairwise ? ' This-or-that picks still sharpen the ranking.' : ''}</p>
-        <div class="row">${undoBtn}${pairwise ? '<button data-more-ab class="primary">Play this-or-that</button>' : ''}<button data-layout="grid" class="subtle">Browse all</button></div></div>`;
+        <div class="row">${undoBtn}${pairwise ? '<button data-more-ab class="primary">Play this-or-that</button>' : ''}<button data-layout="list" class="subtle">Browse this view</button></div></div>`;
       return;
     }
     el.innerHTML = `${meta}<div class="deck-stack">${next ? item(next, 'behind') : ''}${item(top, 'top')}</div>
@@ -155,13 +159,15 @@ export function initDeck(core) {
     setTimeout(() => commit(card.dataset.id, d), 200);
   }
 
-  // Each swipe is an operation with its own id and write promise. A failed write rolls back
-  // only that operation; Undo waits for the write before reversing it, and keeps the entry
-  // if the reversal itself fails.
+  // Each swipe is an operation with its own id, write promise and the listing revision it
+  // produced. Every review path (swipe, details, heart) bumps the revision, so Undo only
+  // reverses a swipe that is still the latest action on that listing. A failed write rolls
+  // back only its own operation.
   function commit(id, decision) {
     const m = byId(id);
     const prev = { status: m.status ?? null, reasons: m.reasons ?? [], note: m.note ?? '' };
-    const op = { opId: ++opSeq, id, prev, decision };
+    m.rev = (m.rev ?? 0) + 1;
+    const op = { opId: ++opSeq, id, prev, decision, rev: m.rev, settled: false };
     undoStack.push(op);
     if (undoStack.length > 30) undoStack.shift();
     queue = queue.filter((it) => !(it.type === 'one' && it.id === id));
@@ -169,34 +175,58 @@ export function initDeck(core) {
     m.reasons = [];
     m.opId = op.opId;
     render();
-    showWhy({ kind: 'decision', id, decision, opId: op.opId });
-    op.write = adapter.decide(m, decision, { note: '', reasons: [], keepNote: prev.note }).catch((err) => {
+    core.refreshChrome();
+    showWhy({ kind: 'decision', id, decision, opId: op.opId, op });
+    op.write = adapter.decide(m, decision, { note: '', reasons: [], keepNote: prev.note }).then(() => { op.settled = true; }, (err) => {
+      op.settled = true;
       toast(err.message);
       const k = undoStack.indexOf(op);
       if (k >= 0) undoStack.splice(k, 1);
       if (why?.opId === op.opId) { clearTimeout(why.timer); why = null; $('#why').hidden = true; }
-      if (byId(id)?.opId === op.opId) { // roll back only if nothing newer touched it
-        Object.assign(byId(id), { status: prev.status, reasons: prev.reasons });
-        queue.unshift({ type: 'one', id });
+      const cur = byId(id);
+      if (cur?.opId === op.opId && cur.rev === op.rev) { // roll back only if nothing newer touched it
+        Object.assign(cur, { status: prev.status, reasons: prev.reasons, rev: cur.rev + 1, opId: null });
+        if (core.rows().some((r) => r.id === id)) queue.unshift({ type: 'one', id });
       }
       render();
+      core.refreshChrome();
       throw err;
     });
     op.write.catch(() => {});
   }
 
+  /** Called by the core when a listing is reviewed outside the deck. */
+  function invalidate(id) {
+    for (let k = undoStack.length - 1; k >= 0; k--) if (undoStack[k].id === id) undoStack.splice(k, 1);
+    if (why?.id === id) { clearTimeout(why.timer); why = null; $('#why').hidden = true; }
+  }
+
+  let undoing = false;
   async function undo() {
-    await flushWhy();
-    const op = undoStack.at(-1);
-    if (!op) return;
-    try { await op.write; } catch { return render(); }
-    if (undoStack.at(-1) !== op) return render();
-    const m = byId(op.id);
-    await adapter.decide(m, op.prev.status, { note: '', reasons: op.prev.reasons, keepNote: op.prev.note });
-    undoStack.pop();
-    Object.assign(m, { status: op.prev.status, reasons: op.prev.reasons, opId: null });
-    queue = [{ type: 'one', id: op.id }, ...queue.filter((it) => !(it.type === 'one' && it.id === op.id))];
-    render();
+    if (undoing) return; // one undo at a time
+    undoing = true;
+    try {
+      await flushWhy();
+      const op = undoStack.at(-1);
+      if (!op) return;
+      try { await op.write; } catch { return; }
+      const m = byId(op.id);
+      if (undoStack.at(-1) !== op || !m || m.rev !== op.rev) { // superseded: drop, never overwrite newer
+        const k = undoStack.indexOf(op);
+        if (k >= 0) undoStack.splice(k, 1);
+        toast('That card changed since; nothing to undo.');
+        return;
+      }
+      await adapter.decide(m, op.prev.status, { note: '', reasons: op.prev.reasons, keepNote: op.prev.note });
+      undoStack.pop();
+      Object.assign(m, { status: op.prev.status, reasons: op.prev.reasons, opId: null, rev: m.rev + 1 });
+      queue = queue.filter((it) => !(it.type === 'one' && it.id === op.id));
+      if (!op.prev.status && eligible(m) && core.rows().some((r) => r.id === op.id)) queue.unshift({ type: 'one', id: op.id });
+    } finally {
+      undoing = false;
+      render();
+      core.refreshChrome();
+    }
   }
 
   // This-or-that votes are saved the moment you pick, with a client id; optional tags update
@@ -237,11 +267,15 @@ export function initDeck(core) {
     $('#why').hidden = true;
     if (!w.chosen.size) return;
     try {
+      // The server keeps a vote's existing tags if an empty-tag copy arrives late.
       if (w.kind === 'ab') return await pairwise.save({ ...w.vote, why: [...w.chosen] }, false, direct);
       const m = byId(w.id);
       if (m?.opId !== w.opId) return; // a newer action replaced this decision
       const chosen = [...w.chosen];
-      await adapter.decide(m, w.decision, { note: '', reasons: chosen, keepNote: m.note ?? '', direct });
+      // Sending directly (page hide) must not overtake the decision write it annotates.
+      const send = (d) => adapter.decide(m, w.decision, { note: '', reasons: chosen, keepNote: m.note ?? '', direct: d });
+      if (direct && w.op && !w.op.settled) await w.op.write.then(() => send(true), () => {});
+      else await send(direct);
       m.reasons = chosen;
     } catch (err) { toast(err.message); }
   }
@@ -291,5 +325,5 @@ export function initDeck(core) {
   }
 
   const reset = () => { queue = null; };
-  return { render, remaining, hideWhy, handleClick, reset };
+  return { render, remaining, hideWhy, handleClick, reset, invalidate };
 }

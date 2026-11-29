@@ -1843,6 +1843,9 @@ dialog.narrow { max-width: 620px; }
   .t-info b { font-size: 13px; }
   .map-canvas { height: calc(100dvh - 300px); min-height: 360px; margin: 0 -18px; }
   .compare-tray, #toast { bottom: calc(76px + env(safe-area-inset-bottom)); }
+  .filter-bar:has(#clear) { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .filter-bar:has(#clear) .search { grid-column: 1 / -1; }
+  .filter-bar:has(#clear) #clear { grid-column: 1 / -1; justify-self: start; }
   .sheet-body { padding: 22px 18px; }
   .slider { grid-template-columns: 1fr; gap: 4px; }
   .bar { grid-template-columns: 120px 1fr 30px; }

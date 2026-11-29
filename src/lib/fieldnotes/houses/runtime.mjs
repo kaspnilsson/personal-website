@@ -143,8 +143,9 @@ export function addComparison(store, input, syncedThrough = null) {
     const now = later(open.at(-1)?.updatedAt ?? open.at(-1)?.at ?? syncedThrough, new Date().toISOString());
     const existing = open.find((c) => c.id === input.id);
     if (existing) {
-      // Same vote again: a retry, or tags added after the pick. The winner never changes.
-      existing.why = input.why;
+      // Same vote again: a retry, or tags added after the pick. The winner never changes, and
+      // a late copy without tags never erases tags that already arrived.
+      if (input.why.length) existing.why = input.why;
       existing.updatedAt = now;
       saved = existing;
     } else {

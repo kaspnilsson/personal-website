@@ -9,6 +9,7 @@ export function initMap(core) {
   let fitted = false;
   let previewId = null;
   let loading = null;
+  let lastRows = [];
 
   function loadLeaflet() {
     if (window.L) return Promise.resolve();
@@ -30,6 +31,7 @@ export function initMap(core) {
   const labelKey = () => { const k = state.pinLabel ?? labels[0][0]; return labels.some(([id]) => id === k) ? k : labels[0][0]; };
 
   async function render(rows) {
+    lastRows = rows;
     const el = $('#map');
     if (!$('#map-canvas')) {
       el.innerHTML = `<div id="map-canvas" class="map-canvas"></div>
@@ -49,7 +51,7 @@ export function initMap(core) {
         L.marker([p.lat, p.lng], { icon: L.divIcon({ className: 'pin-wrap', html: `<div class="pin landmark">${esc(p.name)}</div>`, iconSize: null }), interactive: false, keyboard: false }).addTo(map);
       }
       layer = L.layerGroup().addTo(map);
-      map.on('click', () => { previewId = null; $('#map-preview').hidden = true; render(rows).catch(() => {}); });
+      map.on('click', () => { previewId = null; $('#map-preview').hidden = true; render(lastRows).catch(() => {}); });
     }
     map.invalidateSize();
     layer.clearLayers();
@@ -63,7 +65,7 @@ export function initMap(core) {
         icon: L.divIcon({ className: 'pin-wrap', html: `<div class="${cls}">${mark}${esc(String(get(m) ?? ''))}</div>`, iconSize: null }),
         title: m.title, riseOnHover: true, zIndexOffset: (m.score?.value ?? 0) * 10,
       });
-      marker.on('click', (e) => { L.DomEvent.stopPropagation(e); previewId = m.id; render(rows).catch(() => {}); });
+      marker.on('click', (e) => { L.DomEvent.stopPropagation(e); previewId = m.id; render(lastRows).catch(() => {}); });
       layer.addLayer(marker);
     }
     if (!fitted && pins.length) {

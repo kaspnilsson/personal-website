@@ -20,11 +20,12 @@ const PAGE = 48;
 const KEY = (k) => `fieldnotes.${adapter.id}.${k}`;
 const isPhone = () => matchMedia('(max-width: 750px)').matches;
 
+const savedSort = store.get(KEY('sort')) ?? (() => { try { return adapter.legacySortKey ? localStorage.getItem(adapter.legacySortKey) : null; } catch { return null; } })();
 const state = {
   data: null,
   items: [],
   view: adapter.defaultView,
-  sort: adapter.sorts.some((s) => s.id === store.get(KEY('sort'))) ? store.get(KEY('sort')) : adapter.defaultSort,
+  sort: adapter.sorts.some((s) => s.id === savedSort) ? savedSort : adapter.defaultSort,
   selected: new Set(),
   activeId: null,
   visible: PAGE,
@@ -38,13 +39,15 @@ const layouts = () => LAYOUTS.filter(([id]) => id !== 'map' || state.items.some(
 function layout() {
   const saved = store.get(KEY('layout'));
   const ids = layouts().map(([id]) => id);
-  return ids.includes(saved) ? saved : isPhone() ? 'swipe' : 'list';
+  if (ids.includes(saved)) return saved;
+  const d = adapter.defaultLayout?.(isPhone()) ?? (isPhone() ? 'swipe' : 'list');
+  return ids.includes(d) ? d : 'list';
 }
 
 // ---------- shared card pieces ----------
 function scoreButton(m) {
   const s = m.score ?? {};
-  return `<button class="match-score ${s.qualified ? 'qualified' : ''}" data-score="${esc(m.id)}" aria-label="Explain ${esc(s.caption ?? 'match')} score ${s.value ?? 'unknown'} out of 100 for ${esc(m.title)}"><span class="score-caption">${esc(s.caption ?? 'Match')}</span> <span class="score-number">${s.value ?? '—'}<small>/100</small></span></button>`;
+  return `<button class="match-score ${s.qualified ? 'qualified' : ''}" data-score="${esc(m.id)}" aria-label="Explain ${esc(s.caption ?? 'match')} score ${esc(s.value ?? 'unknown')} out of 100 for ${esc(m.title)}"><span class="score-caption">${esc(s.caption ?? 'Match')}</span> <span class="score-number">${esc(s.value ?? '—')}<small>/100</small></span></button>`;
 }
 function linkAnchor(m, className = 'original-listing') {
   return m.link?.url
@@ -69,7 +72,7 @@ function card(m, i = 0) {
     ? `<a class="title-link" href="${esc(m.link.url)}" target="_blank" rel="noopener noreferrer" tabindex="-1">${esc(m.title)}</a>`
     : `<button class="title-link" data-detail="${esc(m.id)}">${esc(m.title)}</button>`;
   return `<article class="card ${m.dim ? 'dim' : ''}" data-id="${esc(m.id)}">
-    <div class="card-visual">${visual}${m.badge ? `<span class="evidence-badge">${esc(m.badge)}</span>` : ''}
+    <div class="card-visual">${visual}${m.badge ? `<span class="evidence-badge ${esc(m.badgeClass ?? '')}">${esc(m.badge)}</span>` : ''}
       <button class="save-icon ${s === 'save' ? 'is-saved' : ''}" data-save="${esc(m.id)}" aria-label="${s === 'save' ? 'Unsave' : 'Save'} ${esc(m.title)}" aria-pressed="${s === 'save'}">${s === 'save' ? '♥' : '♡'}</button>
       ${m.photoCount ? `<span class="photo-count">${m.photoCount} ${m.photoCount === 1 ? 'photo' : 'photos'}</span>` : ''}</div>
     <div class="card-body"><div class="card-kicker"><span>${esc(m.kicker ?? '')}</span>${m.tag ? `<span class="size-tag">${esc(m.tag)}</span>` : ''}</div>
@@ -89,7 +92,7 @@ function tile(m, i = 0) {
   const s = m.status;
   return `<article class="card tile ${m.dim ? 'dim' : ''}" data-id="${esc(m.id)}">
     <button class="image-link" data-detail="${esc(m.id)}" aria-label="View details for ${esc(m.title)}">${adapter.photo(m, { eager: i < 12 })}</button>
-    <span class="t-score ${m.score?.qualified ? 'qualified' : ''}">${m.score?.value ?? '—'}</span>
+    <span class="t-score ${m.score?.qualified ? 'qualified' : ''}">${esc(m.score?.value ?? '—')}</span>
     ${s ? `<span class="t-dec" aria-label="${LABELS[s]}">${{ save: '♥', watch: '★', pass: '✕' }[s]}</span>` : ''}
     <div class="t-info"><b>${esc(m.shortPrice ?? '')}</b><span>${esc(m.tileMeta ?? '')}</span></div>
   </article>`;
@@ -120,7 +123,7 @@ function render() {
   const rows = currentRows();
   if (lay === 'swipe') {
     $('#view-title').innerHTML = `${esc(v.title)} <span id="listing-total">${deck.remaining()} to rate</span>`;
-    $('#view-description').textContent = `Swipe right to save, left to pass, up to watch.${adapter.pairwise ? ' Every fifth card asks which of two you would rather have.' : ''} Tap a card for details.`;
+    $('#view-description').textContent = `Best match first. Swipe right to save, left to pass, up to watch.${adapter.pairwise ? ' Every fifth card asks which of two you would rather have.' : ''} Tap a card for details.`;
   } else {
     $('#view-title').innerHTML = `${esc(v.title)} <span id="listing-total">${rows.length}</span>`;
     $('#view-description').textContent = v.description;
@@ -164,7 +167,7 @@ function detail(id) {
   const reasons = adapter.reasons
     ? `<div class="reason-chips">${Object.entries(adapter.reasons.labels).map(([k, label]) => `<button data-reason="${esc(k)}" class="${m.reasons?.includes(k) ? 'on' : ''}" aria-pressed="${!!m.reasons?.includes(k)}">${esc(label)}</button>`).join('')}</div>` : '';
   $('#detail-content').innerHTML = `<div class="detail-gallery"><div id="hero-photo">${adapter.photo(m, { eager: true })}</div>${thumbs}${adapter.imageCredit?.(m) ?? ''}</div>
-    <div class="detail-copy"><p class="eyebrow">${esc(m.eyebrow ?? '')}</p><h2>${esc(m.title)}</h2>
+    <div class="detail-copy"><p class="eyebrow">${esc(m.eyebrow ?? '')}</p><h2>${esc(m.fullTitle ?? m.title)}</h2>
     <div class="detail-metrics">${scoreButton(m)}<div class="detail-price">${m.priceHtml ?? ''}</div></div>
     <div class="pills">${(m.pills ?? []).map((p) => `<span>${esc(p)}</span>`).join('')}<span id="detail-status">${esc(LABELS[m.status] ?? 'Unreviewed')}</span></div>
     ${linkAnchor(m, 'original-listing detail-original')}
@@ -188,6 +191,10 @@ async function review(id, decision, extra = {}) {
     const next = decision === 'clear' ? null : decision;
     const reasons = extra.reasons ?? m.reasons ?? [];
     await adapter.decide(m, next, { note: extra.note ?? '', reasons, keepNote: m.note ?? '' });
+    m.rev = (m.rev ?? 0) + 1;
+    m.opId = null;
+    deck.invalidate(id);
+    deck.reset();
     m.status = next;
     m.reasons = next ? reasons : [];
     if (extra.note) m.note = extra.note;
@@ -205,7 +212,7 @@ async function review(id, decision, extra = {}) {
 function compare() {
   const rows = [...state.selected].map(byId).filter(Boolean);
   if (rows.length < 2) return;
-  $('#comparison-content').innerHTML = `<table><thead><tr><th scope="col">The ${esc(adapter.noun[1])}</th>${rows.map((m) => `<th scope="col">${adapter.photo(m, { eager: true })}<p class="eyebrow">${esc(m.eyebrow ?? '')}</p><h3>${esc(m.title)}</h3>${linkAnchor(m)}</th>`).join('')}</tr></thead>
+  $('#comparison-content').innerHTML = `<table><thead><tr><th scope="col">The ${esc(adapter.noun[1])}</th>${rows.map((m) => `<th scope="col">${adapter.photo(m, { eager: true })}<p class="eyebrow">${esc(m.eyebrow ?? '')}</p><h3>${esc(m.fullTitle ?? m.title)}</h3>${linkAnchor(m)}</th>`).join('')}</tr></thead>
     <tbody>${(typeof adapter.compareRows === 'function' ? adapter.compareRows(rows) : adapter.compareRows).map(([label, get]) => `<tr><th scope="row">${esc(label)}</th>${rows.map((m) => `<td>${esc(get(m))}</td>`).join('')}</tr>`).join('')}
     <tr><th scope="row">Review</th>${rows.map((m) => `<td>${esc(LABELS[m.status] ?? 'Unreviewed')}</td>`).join('')}</tr></tbody></table>`;
   adapter.hydrate?.($('#comparison-content'));
@@ -216,7 +223,7 @@ async function load() {
   const d = await adapter.load();
   state.data = d;
   state.items = d.items;
-  if (d.preferredSort && !store.get(KEY('sort')) && adapter.sorts.some((s) => s.id === d.preferredSort)) state.sort = d.preferredSort;
+  if (d.preferredSort && !adapter.sorts.some((s) => s.id === savedSort) && adapter.sorts.some((s) => s.id === d.preferredSort)) state.sort = d.preferredSort;
   setToken(d.token);
   state.selected = new Set([...state.selected].filter((id) => byId(id)));
   $('#sidebar-cards').innerHTML = (d.sidebar ?? []).map((c) => `<section class="fit-card"><h3>${esc(c.title)}</h3><p>${esc(c.text)}</p></section>`).join('');
@@ -224,11 +231,20 @@ async function load() {
   $('#below').innerHTML = d.belowHtml ?? '';
   $('#below').hidden = !d.belowHtml;
   adapter.filterBar?.refresh?.(d);
+  deck.reset(); // new data: rebuild the deck from the current view
   render();
 }
 
+/** Sidebar counts and the title, without redrawing the deck or grid. */
+function refreshChrome() {
+  for (const v of adapter.views) {
+    const b = $(`[data-view="${v.id}"] .count`);
+    if (b) b.textContent = adapter.count(state.items, v.id);
+  }
+}
+
 // ---------- the core object handed to the deck, the map and adapter actions ----------
-const core = { adapter, state, byId, render, detail, load, card, pointsList, LABELS, KEY, rows: () => adapter.filter(state.items, state.view) };
+const core = { adapter, state, byId, render, detail, load, card, pointsList, LABELS, KEY, refreshChrome, rows: () => adapter.filter(state.items, state.view) };
 const deck = initDeck(core);
 const map = initMap(core);
 

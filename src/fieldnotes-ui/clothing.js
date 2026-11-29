@@ -62,6 +62,7 @@ function toModel(r) {
   return {
     id: c.id,
     title,
+    fullTitle: c.title,
     eyebrow: `${c.brand} / ${c.source}`,
     kicker: c.brand,
     tag: c.size,
@@ -73,6 +74,7 @@ function toModel(r) {
     cons: (r.cautions ?? []).slice(0, 3).map((text) => ({ text })),
     caution: !r.qualified ? r.filterReason : null,
     badge: evidenceText(r),
+    badgeClass: evidenceKind(r) === 'search-index' && !isAuction(c) ? 'search-lead' : '',
     score: { value: r.score, qualified: !!r.qualified, caption: 'Match' },
     status: TO_CORE[r.status] ?? null,
     note: r.reviewNote ?? '',
@@ -196,6 +198,8 @@ const adapter = {
   caption: 'Your clothing archive',
   noun: ['piece', 'pieces'],
   photoOpensListing: true,
+  defaultLayout: () => 'list', // the full cards stay the default; Swipe is one tap away
+  legacySortKey: 'fieldnotes.sort.v2',
   defaultView: 'latest',
   views: [
     { id: 'latest', title: 'Latest crawl', description: 'New and revisited pieces from the last search. Check each stock label before buying.' },

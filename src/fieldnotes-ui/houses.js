@@ -8,6 +8,7 @@ const img = (u) => `/fieldnotes/houses/img?u=${encodeURIComponent(u)}`;
 const money = (n) => (Number.isFinite(n) ? `$${Math.round(n).toLocaleString()}` : '—');
 const short = (n) => (Number.isFinite(n) ? `$${Math.round(n / 1000)}k` : '—');
 const DAY = 864e5;
+const safeUrl = (v) => { try { const u = new URL(v); return ['http:', 'https:'].includes(u.protocol) && !u.username && !u.password ? u.href : ''; } catch { return ''; } };
 let snap = null; // the normalized response, for preferences and status
 
 /** Snapshot plus live state: decisions, preference edits, crawl requests and picks. */
@@ -66,7 +67,7 @@ function toModel(l) {
     status: d?.decision ?? null,
     note: d?.note ?? '',
     reasons: d?.reasons ?? [],
-    link: l.url ? { url: l.url, label: 'Open on Redfin' } : null,
+    link: safeUrl(l.url) ? { url: safeUrl(l.url), label: 'Open on Redfin' } : null,
     source: 'Redfin',
     photoCount: (l.photos ?? []).length,
     coords: Number.isFinite(l.lat) && Number.isFinite(l.lng) ? { lat: l.lat, lng: l.lng } : null,
@@ -212,6 +213,7 @@ const adapter = {
   caption: 'Salt Lake ski houses',
   noun: ['house', 'houses'],
   photoOpensListing: false,
+  defaultLayout: (phone) => (phone ? 'swipe' : 'list'),
   defaultView: 'shortlist',
   views: [
     { id: 'shortlist', title: 'Shortlist', description: 'Active listings that pass your hard checks, best fit first. Tap a house for the full picture.' },
