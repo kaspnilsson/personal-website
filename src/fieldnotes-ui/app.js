@@ -159,7 +159,9 @@ function detail(id) {
     ? `<div class="thumbnails">${Array.from({ length: m.photoCount }, (_, i) => `<button data-photo="${i}" class="${i === 0 ? 'active' : ''}" aria-label="View photo ${i + 1}">${adapter.photo(m, { className: 'thumbnail-photo', index: i, fallbacks: false })}</button>`).join('')}</div>` : '';
   const reasons = adapter.reasons
     ? `<div class="reason-chips">${Object.entries(adapter.reasons.labels).map(([k, label]) => `<button data-reason="${esc(k)}" class="${m.reasons?.includes(k) ? 'on' : ''}" aria-pressed="${!!m.reasons?.includes(k)}">${esc(label)}</button>`).join('')}</div>` : '';
-  $('#detail-content').innerHTML = `<div class="detail-gallery"><div id="hero-photo">${adapter.photo(m, { eager: true })}</div>${thumbs}${adapter.imageCredit?.(m) ?? ''}</div>
+  state.heroIndex = 0;
+  const nav = m.photoCount > 1 ? `<button class="hero-nav prev" data-hero-step="-1" aria-label="Previous photo">‹</button><button class="hero-nav next" data-hero-step="1" aria-label="Next photo">›</button><span class="hero-count">1 / ${m.photoCount}</span>` : '';
+  $('#detail-content').innerHTML = `<div class="detail-gallery"><div id="hero-photo"><div id="hero-slot">${adapter.photo(m, { eager: true })}</div>${nav}</div>${thumbs}${adapter.imageCredit?.(m) ?? ''}</div>
     <div class="detail-copy"><p class="eyebrow">${esc(m.eyebrow ?? '')}</p><h2>${esc(m.fullTitle ?? m.title)}</h2>
     <div class="detail-metrics">${scoreButton(m)}<div class="detail-price">${m.priceHtml ?? ''}</div></div>
     <div class="pills">${(m.pills ?? []).map((p) => `<span>${esc(p)}</span>`).join('')}<span id="detail-status">${esc(LABELS[m.status] ?? 'Unreviewed')}</span></div>
@@ -173,7 +175,52 @@ function detail(id) {
   $$('#detail-content [data-w]').forEach((el) => { el.style.width = `${Math.max(0, Math.min(100, Number(el.dataset.w) || 0))}%`; });
   adapter.hydrate?.($('#detail-content'));
   if (!$('#detail').open) $('#detail').showModal();
+  attachHeroSwipe();
 }
+
+/** Show photo `index` in the details gallery (wraps around), sync the counter and thumbnails. */
+function showHero(index) {
+  const m = byId(state.activeId);
+  if (!m || !(m.photoCount > 1)) return;
+  const i = (index + m.photoCount) % m.photoCount;
+  state.heroIndex = i;
+  $('#hero-slot').innerHTML = adapter.photo(m, { index: i, eager: true, fallbacks: false });
+  adapter.hydrate?.($('#hero-slot'));
+  const count = $('#hero-photo .hero-count');
+  if (count) count.textContent = `${i + 1} / ${m.photoCount}`;
+  $$('#detail [data-photo]').forEach((b) => b.classList.toggle('active', Number(b.dataset.photo) === i));
+  // Scroll only the thumbnail strip (scrollIntoView would also move the dialog).
+  const strip = $('#detail .thumbnails');
+  const thumb = $(`#detail [data-photo="${i}"]`);
+  if (strip && thumb) strip.scrollTo({ left: thumb.offsetLeft - strip.offsetLeft - (strip.clientWidth - thumb.clientWidth) / 2 });
+}
+
+// Swipe the big photo left or right; a tap on its left or right third also steps.
+function attachHeroSwipe() {
+  const hero = $('#hero-photo');
+  if (!hero) return;
+  let sx = null;
+  let sy = 0;
+  hero.addEventListener('pointerdown', (e) => { if (e.isPrimary && !e.target.closest('button')) { sx = e.clientX; sy = e.clientY; } });
+  hero.addEventListener('pointerup', (e) => {
+    if (sx === null || e.target.closest('button')) return;
+    const dx = e.clientX - sx;
+    const dy = e.clientY - sy;
+    sx = null;
+    if (Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy)) return showHero(state.heroIndex + (dx < 0 ? 1 : -1));
+    if (Math.abs(dx) < 8 && Math.abs(dy) < 8) {
+      const box = hero.getBoundingClientRect();
+      const x = (e.clientX - box.left) / box.width;
+      if (x < 0.33) showHero(state.heroIndex - 1);
+      else if (x > 0.67) showHero(state.heroIndex + 1);
+    }
+  });
+}
+document.addEventListener('keydown', (e) => {
+  if (!$('#detail').open || /INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) return;
+  if (e.key === 'ArrowRight') { e.preventDefault(); showHero(state.heroIndex + 1); }
+  if (e.key === 'ArrowLeft') { e.preventDefault(); showHero(state.heroIndex - 1); }
+});
 
 async function review(id, decision, extra = {}) {
   const m = byId(id);
@@ -289,12 +336,8 @@ document.addEventListener('click', async (e) => {
       const reasons = $$('#detail [data-reason].on').map((b) => b.dataset.reason);
       return review(state.activeId, el.dataset.review, { note: $('#review-note').value.trim(), reasons: adapter.reasons ? reasons : undefined });
     }
-    if (el.dataset.photo) {
-      $('#hero-photo').innerHTML = adapter.photo(byId(state.activeId), { index: Number(el.dataset.photo), eager: true, fallbacks: false });
-      adapter.hydrate?.($('#hero-photo'));
-      $$('[data-photo]').forEach((b) => b.classList.toggle('active', b === el));
-      return;
-    }
+    if (el.dataset.heroStep) return showHero(state.heroIndex + Number(el.dataset.heroStep));
+    if (el.dataset.photo) return showHero(Number(el.dataset.photo));
     if (el.classList.contains('close')) return el.closest('dialog').close();
     if (el.dataset.action) return adapter.actions.find((a) => a.id === el.dataset.action)?.run(core);
     if (el.id === 'compare-clear') { state.selected.clear(); return render(); }
