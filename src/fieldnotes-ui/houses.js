@@ -1,7 +1,7 @@
 // Ski-house adapter: loads the encrypted house snapshot plus live decisions from Redis and
 // maps each listing to a card model. Preferences, crawl requests and this-or-that learning
 // are house-specific; the layout and review workflow come from the shared core.
-import { $, $$, esc, write, request, toast } from './util.js';
+import { $, $$, esc, write, request, toast, loadLeaflet, addBasemap } from './util.js';
 
 const API = '/fieldnotes/houses/api';
 const img = (u) => `/fieldnotes/houses/img?u=${encodeURIComponent(u)}`;
@@ -69,7 +69,7 @@ function toModel(l) {
     reasons: d?.reasons ?? [],
     link: safeUrl(l.url) ? { url: safeUrl(l.url), label: 'Open on Redfin' } : null,
     source: 'Redfin',
-    photoCount: (l.photos ?? []).length,
+    photoCount: (l.photos ?? []).length + (hasRoutes(l) ? 1 : 0), // + the location slide
     coords: Number.isFinite(l.lat) && Number.isFinite(l.lng) ? { lat: l.lat, lng: l.lng } : null,
     pills: [`${l.score.coverage}% evidence`, Number.isFinite(l.daysOnMarket) ? `${l.daysOnMarket} days listed` : null].filter(Boolean),
     tileMeta: l.avgDrive ? `${Math.round(l.avgDrive)} min` : '',
@@ -102,11 +102,60 @@ const SORTS = {
   new: (m) => -new Date(m.raw.firstSeenAt).getTime(),
 };
 
+// Slide 2 of every house with routes is a location map: the house, both resorts, the airport,
+// the drive routes (solid Big Cottonwood, dashed Little Cottonwood, dotted airport) and times.
+const hasRoutes = (l) => !!(l.enrichment?.routes && Object.values(l.enrichment.routes).some((r) => r?.coords?.length));
+const ROUTE_STYLE = { Solitude: {}, Snowbird: { dashArray: '6 6' }, 'SLC airport': { dashArray: '1 6', lineCap: 'round' } };
+const ROUTE_ORDER = ['Snowbird', 'Solitude', 'SLC airport', 'Downtown'];
+
+function mapSlide(m, className) {
+  const routes = m.raw.enrichment.routes;
+  const times = ROUTE_ORDER.filter((k) => routes[k]?.minutes).map((k) => `<span><b>${esc(routes[k].minutes)} min</b> ${esc(k)}</span>`).join('');
+  return `<div class="photo map-slide ${className}" data-map-slide="${esc(m.id)}"><div class="map-slide-canvas"></div>
+    <div class="map-slide-times">${times}</div></div>`;
+}
+
 function photo(m, { className = '', index = 0, eager = false } = {}) {
-  const url = m.raw.photos?.[index];
+  const withMap = hasRoutes(m.raw);
+  if (withMap && index === 1) {
+    // Thumbnails stay light: a label instead of another live map.
+    return className.includes('thumbnail') ? `<div class="photo map-thumb ${className}"><span>Map</span></div>` : mapSlide(m, className);
+  }
+  const url = m.raw.photos?.[withMap && index > 1 ? index - 1 : index];
   return url
     ? `<div class="photo ${className}" data-photo-state="ready"><img src="${esc(img(url))}" alt="${esc(m.title)}" loading="${eager ? 'eager' : 'lazy'}" decoding="async" referrerpolicy="no-referrer"></div>`
     : `<div class="photo ${className}" data-photo-state="unavailable"><span class="photo-fallback"><strong>${esc(m.kicker)}</strong><span class="photo-reason">No photo captured</span></span></div>`;
+}
+
+const pinHtml = (cls, text) => `<div class="pin ${cls}">${esc(text)}</div>`;
+function hydrate(scope) {
+  const slides = [...scope.querySelectorAll('[data-map-slide]')].filter((el) => !el.dataset.ready);
+  if (!slides.length) return;
+  loadLeaflet().then((L) => {
+    for (const el of slides) {
+      if (el.dataset.ready || !el.isConnected) continue;
+      el.dataset.ready = '1';
+      const l = snap.listings.find((x) => x.id === el.dataset.mapSlide);
+      if (!l) continue;
+      const routes = l.enrichment.routes;
+      const map = L.map(el.querySelector('.map-slide-canvas'), { zoomSnap: 0.1, maxZoom: 16, zoomControl: false, attributionControl: true, dragging: false, scrollWheelZoom: false, doubleClickZoom: false, touchZoom: false, boxZoom: false, keyboard: false });
+      addBasemap(L, map);
+      const points = [[l.lat, l.lng]];
+      for (const [name, r] of Object.entries(routes)) {
+        if (!r?.coords?.length) continue;
+        L.polyline(r.coords, { color: '#0a0a0a', weight: 6, opacity: 0.8, interactive: false }).addTo(map);
+        L.polyline(r.coords, { color: '#e5e5e5', weight: 2.5, interactive: false, ...(ROUTE_STYLE[name] ?? {}) }).addTo(map);
+        const end = r.coords.at(-1);
+        points.push(end);
+        L.marker(end, { interactive: false, keyboard: false, icon: L.divIcon({ className: 'pin-wrap', html: pinHtml('landmark', name), iconSize: null }) }).addTo(map);
+      }
+      L.marker([l.lat, l.lng], { interactive: false, keyboard: false, icon: L.divIcon({ className: 'pin-wrap', html: pinHtml('house-pin', 'This house'), iconSize: null }) }).addTo(map);
+      // On a swipe card the price and pros cover the lower half; keep the routes above them.
+      const h = el.clientHeight || 400;
+      const bottom = el.closest('.swipe-card') ? Math.round(h * 0.52) : 40;
+      map.fitBounds(L.latLngBounds(points), { paddingTopLeft: [56, el.clientWidth < 420 ? 112 : 96], paddingBottomRight: [56, bottom] });
+    }
+  }).catch(() => {});
 }
 
 function detailSections(m) {
@@ -280,6 +329,8 @@ const adapter = {
   resultText: (rows) => `${rows.length} ${rows.length === 1 ? 'house' : 'houses'}`,
   deckEligible: (m) => !m.raw.missingSince && !m.raw.score.hardFail,
   photo,
+  hydrate,
+  imageCredit: (m) => (hasRoutes(m.raw) ? '<p class="image-credit">Photo 2 is the map: drive times without traffic or canyon closures. Solid line: Big Cottonwood to Solitude. Dashed: Little Cottonwood to Snowbird. Dotted: the airport.</p>' : ''),
   detailSections,
   afterDecisionNote: 'Scores catch up at the next daily sync.',
   reasons: null, // set after load (labels come from the snapshot)

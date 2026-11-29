@@ -60,3 +60,29 @@ export const store = {
 
 export const newId = () => (crypto.randomUUID ? crypto.randomUUID()
   : '10000000-1000-4000-8000-100000000000'.replace(/[018]/g, (c) => (c ^ (crypto.getRandomValues(new Uint8Array(1))[0] & (15 >> (c / 4)))).toString(16)));
+
+// Leaflet is vendored and loaded once, on first use, from the same-origin assets route.
+let leafletLoading = null;
+export function loadLeaflet() {
+  if (window.L) return Promise.resolve(window.L);
+  leafletLoading ??= new Promise((resolve, reject) => {
+    const css = document.createElement('link');
+    css.rel = 'stylesheet';
+    css.href = '/fieldnotes/assets/leaflet.css';
+    document.head.append(css);
+    const s = document.createElement('script');
+    s.src = '/fieldnotes/assets/leaflet.js';
+    s.onload = () => resolve(window.L);
+    s.onerror = () => { leafletLoading = null; reject(new Error('The map could not load.')); };
+    document.head.append(s);
+  });
+  return leafletLoading;
+}
+
+/** Esri dark gray canvas with dark hillshade (mountains and canyons) and labels; no API key. */
+export function addBasemap(L, map) {
+  const esri = (path, opts = {}) => L.tileLayer(`https://server.arcgisonline.com/ArcGIS/rest/services/${path}/MapServer/tile/{z}/{y}/{x}`, { maxZoom: 16, ...opts }).addTo(map);
+  esri('Canvas/World_Dark_Gray_Base', { attribution: 'Esri, HERE, Garmin, &copy; OpenStreetMap contributors' });
+  esri('Elevation/World_Hillshade_Dark', { opacity: 0.55 });
+  esri('Canvas/World_Dark_Gray_Reference', { pane: 'shadowPane' });
+}
