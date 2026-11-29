@@ -110,9 +110,11 @@ const ROUTE_ORDER = ['Snowbird', 'Solitude', 'SLC airport', 'Downtown'];
 
 function mapSlide(m, className) {
   const routes = m.raw.enrichment.routes;
-  const times = ROUTE_ORDER.filter((k) => routes[k]?.minutes).map((k) => `<span><b>${esc(routes[k].minutes)} min</b> ${esc(k)}</span>`).join('');
+  const times = ROUTE_ORDER.filter((k) => routes[k]?.minutes)
+    .map((k) => `<div><span class="k">${esc(k)}</span><b>${esc(routes[k].minutes)} min</b>${routes[k].miles ? ` · ${esc(routes[k].miles)} mi` : ''}</div>`).join('');
   return `<div class="photo map-slide ${className}" data-map-slide="${esc(m.id)}"><div class="map-slide-canvas"></div>
-    <div class="map-slide-times">${times}</div></div>`;
+    <span class="map-slide-eyebrow">Location</span>
+    <div class="map-slide-stats"><div class="map-slide-times">${times}</div><p>No traffic or canyon closures. Solid: Big Cottonwood. Dashed: Little Cottonwood. Dotted: airport.</p></div></div>`;
 }
 
 function photo(m, { className = '', index = 0, eager = false } = {}) {
@@ -138,7 +140,7 @@ function hydrate(scope) {
       const l = snap.listings.find((x) => x.id === el.dataset.mapSlide);
       if (!l) continue;
       const routes = l.enrichment.routes;
-      const map = L.map(el.querySelector('.map-slide-canvas'), { zoomSnap: 0.1, maxZoom: 16, zoomControl: false, attributionControl: true, dragging: false, scrollWheelZoom: false, doubleClickZoom: false, touchZoom: false, boxZoom: false, keyboard: false });
+      const map = L.map(el.querySelector('.map-slide-canvas'), { zoomSnap: 1, maxZoom: 14, zoomControl: false, attributionControl: true, dragging: false, scrollWheelZoom: false, doubleClickZoom: false, touchZoom: false, boxZoom: false, keyboard: false });
       addBasemap(L, map);
       const points = [[l.lat, l.lng]];
       for (const [name, r] of Object.entries(routes)) {
@@ -150,10 +152,17 @@ function hydrate(scope) {
         L.marker(end, { interactive: false, keyboard: false, icon: L.divIcon({ className: 'pin-wrap', html: pinHtml('landmark', name), iconSize: null }) }).addTo(map);
       }
       L.marker([l.lat, l.lng], { interactive: false, keyboard: false, icon: L.divIcon({ className: 'pin-wrap', html: pinHtml('house-pin', 'This house'), iconSize: null }) }).addTo(map);
-      // On a swipe card the price and pros cover the lower half; keep the routes above them.
-      const h = el.clientHeight || 400;
-      const bottom = el.closest('.swipe-card') ? Math.round(h * 0.52) : 40;
-      map.fitBounds(L.latLngBounds(points), { paddingTopLeft: [56, el.clientWidth < 420 ? 112 : 96], paddingBottomRight: [56, bottom] });
+      // Fit the routes between the eyebrow on top and the stats panel along the bottom.
+      const stats = el.querySelector('.map-slide-stats')?.offsetHeight ?? 120;
+      map.fitBounds(L.latLngBounds(points), { paddingTopLeft: [22, 60], paddingBottomRight: [22, stats + 16] });
+      // Labels near an edge point inward instead of being cut off.
+      map.eachLayer((layer) => {
+        const pinEl = layer.getElement?.()?.querySelector('.pin');
+        if (!pinEl || !layer.getLatLng) return;
+        const x = map.latLngToContainerPoint(layer.getLatLng()).x;
+        pinEl.classList.toggle('anchor-left', x < 70);
+        pinEl.classList.toggle('anchor-right', x > el.clientWidth - 70);
+      });
     }
   }).catch(() => {});
 }

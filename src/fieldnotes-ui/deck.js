@@ -166,6 +166,7 @@ export function initDeck(core) {
     const holder = document.createElement('div');
     holder.innerHTML = adapter.photo(m, { eager: true, className: 'swipe-photo', index, fallbacks: false });
     card.querySelector('.photo').replaceWith(holder.firstElementChild);
+    card.classList.toggle('on-map', !!card.querySelector('.map-slide')); // the map gets the whole card
     adapter.hydrate?.(card);
     card.querySelectorAll('.photo-dots span').forEach((s, i) => s.classList.toggle('on', i === index));
   }
