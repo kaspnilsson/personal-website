@@ -277,7 +277,7 @@ const adapter = {
     // Crawls run Mondays and Thursdays (or on request), so more than 5 days means a missed run.
     return days !== null && days > 5 ? `Listings last crawled ${Math.floor(days)} days ago. Is the PC on?` : '';
   },
-  resultText: (rows) => `${rows.length} ${rows.length === 1 ? 'house' : 'houses'} in this view`,
+  resultText: (rows) => `${rows.length} ${rows.length === 1 ? 'house' : 'houses'}`,
   deckEligible: (m) => !m.raw.missingSince && !m.raw.score.hardFail,
   photo,
   detailSections,

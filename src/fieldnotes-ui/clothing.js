@@ -189,6 +189,7 @@ const filterBar = {
     const n = ['source', 'budget', 'min-score', 'evidence'].filter((id) => $(`#${id}`).value && $(`#${id}`).value !== '0').length + ($('#stock').value !== 'active' ? 1 : 0) + ($('#photos-only').checked ? 1 : 0);
     $('#filter-count').textContent = n;
     $('#filter-count').hidden = !n;
+    $('#clear').hidden = !(n || $('#search').value || $('#brand').value || $('#size').value);
   },
 };
 
@@ -197,7 +198,7 @@ const adapter = {
   title: 'Clothing archive',
   caption: 'Your clothing archive',
   noun: ['piece', 'pieces'],
-  photoOpensListing: true,
+  photoOpensListing: false, // photo and title open details; the listing link stays on the card
   defaultLayout: () => 'list', // the full cards stay the default; Swipe is one tap away
   legacySortKey: 'fieldnotes.sort.v2',
   defaultView: 'latest',
@@ -263,7 +264,7 @@ const adapter = {
   notice: (state) => (state.view === 'all' && !state.items.some((m) => m.score.qualified) ? '0 strong matches. Each listing below shows its score and the evidence that needs review.' : ''),
   resultText(rows, view) {
     const sources = new Set(rows.map((m) => m.raw.candidate.source)).size;
-    return `${rows.length} ${rows.length === 1 ? 'piece' : 'pieces'}${view === 'all' ? ' in your collection' : ' in this view'} · ${sources} ${sources === 1 ? 'source' : 'sources'}`;
+    return `${rows.length} ${rows.length === 1 ? 'piece' : 'pieces'} · ${sources} ${sources === 1 ? 'source' : 'sources'}`;
   },
   deckEligible: (m) => !isUnavailable(m.raw),
   photo,

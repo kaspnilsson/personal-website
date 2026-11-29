@@ -64,26 +64,19 @@ function pointsList(m, max = 3) {
 
 function card(m, i = 0) {
   const s = m.status;
-  const external = m.link?.url && adapter.photoOpensListing;
-  const visual = external
-    ? `<a class="image-link" href="${esc(m.link.url)}" target="_blank" rel="noopener noreferrer" tabindex="-1">${adapter.photo(m, { eager: i < 6 })}<span class="image-open">Open listing <span aria-hidden="true">↗</span></span></a>`
-    : `<button class="image-link" data-detail="${esc(m.id)}" aria-label="View details for ${esc(m.title)}">${adapter.photo(m, { eager: i < 6 })}</button>`;
-  const title = external
-    ? `<a class="title-link" href="${esc(m.link.url)}" target="_blank" rel="noopener noreferrer" tabindex="-1">${esc(m.title)}</a>`
-    : `<button class="title-link" data-detail="${esc(m.id)}">${esc(m.title)}</button>`;
+  // One tap target (photo or title) opens details; the card keeps the heart and one listing link.
   return `<article class="card ${m.dim ? 'dim' : ''}" data-id="${esc(m.id)}">
-    <div class="card-visual">${visual}${m.badge ? `<span class="evidence-badge ${esc(m.badgeClass ?? '')}">${esc(m.badge)}</span>` : ''}
+    <div class="card-visual"><button class="image-link" data-detail="${esc(m.id)}" aria-label="View details for ${esc(m.title)}">${adapter.photo(m, { eager: i < 6 })}</button>${m.badge ? `<span class="evidence-badge ${esc(m.badgeClass ?? '')}">${esc(m.badge)}</span>` : ''}
       <button class="save-icon ${s === 'save' ? 'is-saved' : ''}" data-save="${esc(m.id)}" aria-label="${s === 'save' ? 'Unsave' : 'Save'} ${esc(m.title)}" aria-pressed="${s === 'save'}">${s === 'save' ? '♥' : '♡'}</button>
-      ${m.photoCount ? `<span class="photo-count">${m.photoCount} ${m.photoCount === 1 ? 'photo' : 'photos'}</span>` : ''}</div>
+      ${m.photoCount > 1 ? `<span class="photo-count">${m.photoCount} photos</span>` : ''}</div>
     <div class="card-body"><div class="card-kicker"><span>${esc(m.kicker ?? '')}</span>${m.tag ? `<span class="size-tag">${esc(m.tag)}</span>` : ''}</div>
-      <h2 class="card-title">${title}</h2>
+      <h2 class="card-title"><button class="title-link" data-detail="${esc(m.id)}">${esc(m.title)}</button></h2>
       <div class="card-price">${m.priceHtml ?? ''}</div>
       ${m.facts ? `<p class="condition" title="${esc(m.facts)}">${esc(m.facts)}</p>` : ''}
       ${m.editorial ? `<p class="editorial-preview" title="${esc(m.editorial)}">${esc(m.editorial)}</p>` : ''}
       ${pointsList(m)}
       ${m.caution ? `<p class="card-caution" title="${esc(m.caution)}">${esc(m.caution)}</p>` : ''}
-      <div class="card-primary">${linkAnchor(m)}<button class="details-button" data-detail="${esc(m.id)}">Details</button></div>
-      <div class="card-bottom">${scoreButton(m)}<span class="card-source">${esc(m.source ?? '')}</span><label><input type="checkbox" data-compare="${esc(m.id)}" ${state.selected.has(m.id) ? 'checked' : ''}> Compare</label>${s ? `<span class="review-status">${LABELS[s]}</span>` : ''}</div></div>
+      <div class="card-foot">${scoreButton(m)}${s ? `<span class="review-status">${LABELS[s]}</span>` : ''}${m.link?.url ? `<a class="listing-link" href="${esc(m.link.url)}" target="_blank" rel="noopener noreferrer" aria-label="Open original listing for ${esc(m.title)}">${esc(m.link.label ?? 'Open listing')} <span aria-hidden="true">↗</span></a>` : ''}</div></div>
   </article>`;
 }
 
@@ -170,7 +163,7 @@ function detail(id) {
     <div class="detail-copy"><p class="eyebrow">${esc(m.eyebrow ?? '')}</p><h2>${esc(m.fullTitle ?? m.title)}</h2>
     <div class="detail-metrics">${scoreButton(m)}<div class="detail-price">${m.priceHtml ?? ''}</div></div>
     <div class="pills">${(m.pills ?? []).map((p) => `<span>${esc(p)}</span>`).join('')}<span id="detail-status">${esc(LABELS[m.status] ?? 'Unreviewed')}</span></div>
-    ${linkAnchor(m, 'original-listing detail-original')}
+    <div class="detail-actions">${linkAnchor(m, 'original-listing detail-original')}<button class="subtle" data-compare-toggle="${esc(m.id)}">${state.selected.has(m.id) ? 'Remove from compare' : 'Add to compare'}</button></div>
     ${m.pros?.length || m.cons?.length ? `<section><h3>At a glance</h3>${pointsList(m, 6)}</section>` : ''}
     ${adapter.detailSections(m)}
     <section class="review-box">${reasons ? `<label>What drives your call</label>${reasons}` : ''}<label for="review-note">Your notes</label><textarea id="review-note" maxlength="2000" placeholder="Add a note with your decision"></textarea>
@@ -253,7 +246,8 @@ document.title = `Fieldnotes / ${adapter.title}`;
 $('#collections').innerHTML = COLLECTIONS.map((c) => `<a href="${c.href}" class="${c.id === adapter.id ? 'active' : ''}" ${c.id === adapter.id ? 'aria-current="page"' : ''}>${esc(c.label)}</a>`).join('');
 $('#caption').textContent = adapter.caption;
 $('#sort').innerHTML = adapter.sorts.map((s) => `<option value="${esc(s.id)}">${esc(s.label)}</option>`).join('');
-$('#intro-actions').innerHTML = [...(adapter.actions ?? []).map((a) => `<button class="subtle" data-action="${esc(a.id)}">${esc(a.label)}</button>`), '<button id="refresh" class="subtle">Refresh</button>'].join('');
+// Secondary actions live in one menu, so the title row stays quiet.
+$('#intro-actions').innerHTML = `<details class="actions-menu"><summary aria-label="More actions">⋯</summary><div class="menu">${[...(adapter.actions ?? []).map((a) => `<button data-action="${esc(a.id)}">${esc(a.label)}</button>`), '<button id="refresh">Refresh</button>'].join('')}</div></details>`;
 if (adapter.filterBar) { $('#filters').innerHTML = adapter.filterBar.html; adapter.filterBar.bind(() => { state.visible = PAGE; deck.reset(); render(); }); }
 renderNav();
 
@@ -269,6 +263,8 @@ function setView(id) {
 document.addEventListener('click', async (e) => {
   const el = e.target.closest('button');
   if (!el) return;
+  const menu = el.closest('.actions-menu');
+  if (menu) menu.open = false;
   try {
     if (el.dataset.view) { setView(el.dataset.view); if (el.closest('.more-views') && innerWidth <= 750) el.closest('.more-views').open = false; return; }
     if (el.dataset.layout) { store.set(KEY('layout'), el.dataset.layout); return render(); }
@@ -278,6 +274,14 @@ document.addEventListener('click', async (e) => {
       const a = $('#detail .assessment');
       if (a) { a.scrollIntoView({ block: 'start' }); a.focus({ preventScroll: true }); }
       return;
+    }
+    if (el.dataset.compareToggle) {
+      const id = el.dataset.compareToggle;
+      if (state.selected.has(id)) state.selected.delete(id);
+      else if (state.selected.size >= 3) return toast(`Compare up to three ${adapter.noun[1]} at a time.`);
+      else state.selected.add(id);
+      el.textContent = state.selected.has(id) ? 'Remove from compare' : 'Add to compare';
+      return updateTray();
     }
     if (el.dataset.save) { const m = byId(el.dataset.save); return review(m.id, m.status === 'save' ? 'clear' : 'save'); }
     if (el.dataset.reason) { el.classList.toggle('on'); el.setAttribute('aria-pressed', String(el.classList.contains('on'))); return; }
