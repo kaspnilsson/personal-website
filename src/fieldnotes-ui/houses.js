@@ -1,0 +1,329 @@
+// Ski-house adapter: loads the encrypted house snapshot plus live decisions from Redis and
+// maps each listing to a card model. Preferences, crawl requests and this-or-that learning
+// are house-specific; the layout and review workflow come from the shared core.
+import { $, $$, esc, write, request, toast } from './util.js';
+
+const API = '/fieldnotes/houses/api';
+const img = (u) => `/fieldnotes/houses/img?u=${encodeURIComponent(u)}`;
+const money = (n) => (Number.isFinite(n) ? `$${Math.round(n).toLocaleString()}` : '—');
+const short = (n) => (Number.isFinite(n) ? `$${Math.round(n / 1000)}k` : '—');
+const DAY = 864e5;
+const safeUrl = (v) => { try { const u = new URL(v); return ['http:', 'https:'].includes(u.protocol) && !u.username && !u.password ? u.href : ''; } catch { return ''; } };
+let snap = null; // the normalized response, for preferences and status
+
+/** Snapshot plus live state: decisions, preference edits, crawl requests and picks. */
+function normalize(raw) {
+  const done = new Set(raw.meta?.doneRequestIds ?? []);
+  // Newer of the live hosted record or the local decision in the snapshot; ties go to hosted.
+  const listings = raw.listings.map((l) => {
+    const rec = raw.live.decisions?.[l.id];
+    const decision = rec?.lastAt && (!l.decisionAt || rec.lastAt >= l.decisionAt) ? rec.state ?? null : l.decision ?? null;
+    return { ...l, decision };
+  });
+  const profile = { ...raw.profile, weights: { ...raw.profile.weights }, gates: { ...raw.profile.gates } };
+  const edits = raw.live.profileEdits;
+  const fe = raw.profile.fieldEditedAt ?? {};
+  for (const [k, e] of Object.entries(edits?.weights ?? {})) if (k in profile.weights && e?.at && e.at > (fe.weights?.[k] ?? '')) profile.weights[k] = e.value;
+  for (const [k, e] of Object.entries(edits?.gates ?? {})) if (profile.gates[k] && e?.at && e.at > (fe.gates?.[k] ?? '')) profile.gates[k] = { ...profile.gates[k], value: e.value, mode: e.mode };
+  const unsynced = Object.values(raw.live.decisions ?? {}).reduce((n, d) => n + (d.unsyncedNotes ?? 0), 0);
+  const mc = raw.meta.comparisons ?? { count: 0, pairs: [], syncedThrough: null };
+  const liveC = (raw.live.comparisons ?? []).filter((c) => !mc.syncedThrough || c.at > mc.syncedThrough);
+  return {
+    listings, profile, exportedAt: raw.exportedAt, token: raw.token,
+    components: raw.meta.components, reasons: raw.meta.reasons, hazardPortal: raw.meta.hazardPortal,
+    status: { ...raw.meta.status, pendingRequests: (raw.live.requests ?? []).filter((r) => r.status === 'pending' && !done.has(r.id)), unprocessedNotes: (raw.meta.status?.unprocessedNotes ?? 0) + unsynced },
+    comparisons: { count: mc.count + liveC.length, pairs: [...mc.pairs, ...liveC.map((c) => [c.a, c.b])] },
+  };
+}
+
+function priceCut(l) {
+  const hist = l.priceHistory ?? [];
+  if (hist.length < 2) return null;
+  const peak = Math.max(...hist.map((p) => p.price));
+  return l.price < peak ? peak - l.price : null;
+}
+
+function toModel(l) {
+  const [street, city, stateZip] = String(l.address ?? l.id).split(',').map((s) => s.trim());
+  const zip = (stateZip ?? '').split(' ').pop();
+  const p = l.points ?? { pros: [], cons: [], deal: null };
+  const d = l.decision;
+  const cut = priceCut(l);
+  const hard = l.score.gates?.find((g) => g.mode === 'hard' && g.status === 'fail');
+  return {
+    id: l.id,
+    title: street,
+    eyebrow: [city, zip].filter(Boolean).join(' · '),
+    kicker: city ?? 'Salt Lake',
+    tag: `${l.beds ?? '?'} bd`,
+    priceHtml: `<span class="usd-price">${money(l.price)}</span>${cut ? `<small class="native-price">↓ ${short(cut)} since first seen</small>` : ''}`,
+    shortPrice: short(l.price),
+    facts: [`${l.beds ?? '?'} bd`, `${l.baths ?? '?'} ba`, l.sqft ? `${l.sqft.toLocaleString()} sq ft` : null, l.yearBuilt ? `built ${l.yearBuilt}` : null].filter(Boolean).join(' · '),
+    pros: p.pros ?? [],
+    cons: p.cons ?? [],
+    caution: l.missingSince ? 'Not showing in the last sweep' : hard ? `Fails a hard check: ${hard.key}` : null,
+    badge: p.deal,
+    score: { value: l.score.fit, qualified: (l.score.fit ?? 0) >= 70 && !l.score.hardFail, caption: 'Fit' },
+    status: d?.decision ?? null,
+    note: d?.note ?? '',
+    reasons: d?.reasons ?? [],
+    link: safeUrl(l.url) ? { url: safeUrl(l.url), label: 'Open on Redfin' } : null,
+    source: 'Redfin',
+    photoCount: (l.photos ?? []).length,
+    coords: Number.isFinite(l.lat) && Number.isFinite(l.lng) ? { lat: l.lat, lng: l.lng } : null,
+    pills: [`${l.score.coverage}% evidence`, Number.isFinite(l.daysOnMarket) ? `${l.daysOnMarket} days listed` : null].filter(Boolean),
+    tileMeta: l.avgDrive ? `${Math.round(l.avgDrive)} min` : '',
+    dim: d?.decision === 'pass' || l.score.hardFail || !!l.missingSince,
+    raw: l,
+  };
+}
+
+const weekAgo = () => Date.now() - 7 * DAY;
+function inView(m, view) {
+  const l = m.raw;
+  switch (view) {
+    case 'shortlist': return !l.missingSince && !l.score.hardFail && m.status !== 'pass';
+    case 'saved': return m.status === 'save';
+    case 'watch': return m.status === 'watch';
+    case 'new': return new Date(l.firstSeenAt).getTime() > weekAgo();
+    case 'passed': return m.status === 'pass';
+    case 'excluded': return l.score.hardFail || !!l.missingSince;
+    default: return true;
+  }
+}
+
+const SORTS = {
+  fit: (m) => -(m.score.value ?? -1),
+  leverage: (m) => -(m.raw.leverage?.score ?? 0),
+  'price-asc': (m) => m.raw.price ?? 9e9,
+  'price-desc': (m) => -(m.raw.price ?? 0),
+  ppsf: (m) => m.raw.ppsf ?? 9e9,
+  drive: (m) => m.raw.avgDrive ?? 999,
+  new: (m) => -new Date(m.raw.firstSeenAt).getTime(),
+};
+
+function photo(m, { className = '', index = 0, eager = false } = {}) {
+  const url = m.raw.photos?.[index];
+  return url
+    ? `<div class="photo ${className}" data-photo-state="ready"><img src="${esc(img(url))}" alt="${esc(m.title)}" loading="${eager ? 'eager' : 'lazy'}" decoding="async" referrerpolicy="no-referrer"></div>`
+    : `<div class="photo ${className}" data-photo-state="unavailable"><span class="photo-fallback"><strong>${esc(m.kicker)}</strong><span class="photo-reason">No photo captured</span></span></div>`;
+}
+
+function detailSections(m) {
+  const l = m.raw;
+  const e = l.enrichment ?? {};
+  const drives = Object.entries(e.drive ?? {}).map(([k, v]) => `<div><dt>${esc(k)}</dt><dd>${esc(v.minutes)} min · ${esc(v.miles)} mi <small>no traffic</small></dd></div>`).join('');
+  const maps = l.lat ? `https://www.google.com/maps?q=${l.lat},${l.lng}` : null;
+  return `<p class="detail-links">${maps ? `<a class="source-link" href="${esc(maps)}" target="_blank" rel="noopener noreferrer">Google Maps ↗</a>` : ''}${snap?.hazardPortal ? ` <a class="source-link" href="${esc(snap.hazardPortal)}" target="_blank" rel="noopener noreferrer">UGS hazards portal ↗</a>` : ''}</p>
+    <section><h3>The house</h3><dl class="measurements">
+      <div><dt>Beds / baths</dt><dd>${esc(l.beds ?? '?')} / ${esc(l.baths ?? '?')}</dd></div>
+      <div><dt>Size</dt><dd>${l.sqft ? `${l.sqft.toLocaleString()} sq ft` : '?'}</dd></div>
+      <div><dt>Price per sq ft</dt><dd>${l.ppsf ? `$${l.ppsf}` : '?'}</dd></div>
+      <div><dt>Year built</dt><dd>${esc(l.yearBuilt ?? '?')}</dd></div>
+      <div><dt>Lot</dt><dd>${l.lotSqft ? `${(l.lotSqft / 43560).toFixed(2)} acres` : '?'}</dd></div>
+      <div><dt>Parking</dt><dd>${esc(l.parkingText ?? '?')}</dd></div>
+      <div><dt>HOA</dt><dd>${l.hoaMonthly ? `${money(l.hoaMonthly)}/mo` : 'None listed'}</dd></div>
+      <div><dt>Days listed</dt><dd>${esc(l.daysOnMarket ?? '?')}</dd></div>
+    </dl></section>
+    <section><h3>The location</h3><dl class="measurements">
+      <div><dt>Elevation</dt><dd>${e.elevation?.value ? `${e.elevation.value.toLocaleString()} ft` : '?'}</dd></div>
+      <div><dt>Nearest mapped fault</dt><dd>${e.fault?.error ? 'Lookup failed' : e.fault?.withinM ? `Within ${esc(e.fault.withinM)} m` : e.fault ? `None within ${esc(e.fault.beyondM)} m` : '?'}</dd></div>
+      ${drives}
+    </dl></section>
+    ${(l.priceHistory?.length ?? 0) > 1 ? `<section><h3>Price history · our observations</h3><p>${l.priceHistory.map((p) => `${new Date(p.at).toLocaleDateString()}: ${money(p.price)}`).map(esc).join(' → ')}</p></section>` : ''}
+    <section class="assessment" tabindex="-1"><h3>Fit score: ${esc(l.score.fit ?? '—')} / 100</h3><p>${esc(l.score.coverage)}% of the score has evidence. Weighted by your preferences and what you have saved, passed and picked.</p>
+      ${l.score.evidence.map((c) => `<div class="bar"><span>${esc(c.label)}</span><span class="track"><span class="fill" data-w="${esc(c.value ?? 0)}"></span></span><span>${esc(c.value ?? '?')}</span></div>`).join('')}
+      <h3>Checks</h3>${l.score.gates.map((g) => `<p class="gate">${g.status === 'pass' ? '✓' : g.status === 'unknown' ? '?' : g.mode === 'hard' ? '✕' : '!'} ${esc(g.key)}${g.detail ? ` · ${esc(g.detail)}` : ''} <small>${esc(g.mode)}</small></p>`).join('')}</section>
+    ${l.leverage?.reasons?.length ? `<section><h3>Negotiating leverage · ${esc(l.leverage.score)}</h3><ul>${l.leverage.reasons.map((r) => `<li>${esc(r)}</li>`).join('')}</ul></section>` : ''}
+    ${l.remarks ? `<section><h3>The listing</h3><p class="remarks">${esc(l.remarks)}</p></section>` : ''}`;
+}
+
+// ---------- preferences and crawl requests (house-specific actions) ----------
+function openSheet(html) {
+  $('#sheet-content').innerHTML = html;
+  $('#sheet').showModal();
+}
+
+let prefsBase = null;
+function openPrefs() {
+  const p = snap.profile;
+  prefsBase = structuredClone({ weights: p.weights, gates: p.gates });
+  const factors = p.learned?.factors ?? {};
+  openSheet(`<div class="sheet-body"><p class="eyebrow">Ski houses</p><h2>Preferences</h2>
+    <p class="fine-print">Weights are yours. The learned multiplier comes from your saves, passes, reason tags and this-or-that picks (${p.learned?.sample?.liked ?? 0} liked, ${p.learned?.sample?.passed ?? 0} passed, ${p.learned?.sample?.comparisons ?? 0} picks).</p>
+    <h3>What matters</h3>
+    ${Object.entries(p.weights).map(([k, w]) => `<div class="slider"><span>${esc(snap.components[k] ?? k)}</span><input type="range" min="0" max="40" value="${esc(w)}" data-weight="${esc(k)}"><span>${esc(w)} × ${esc(factors[k] ?? 1)}</span></div>`).join('')}
+    <h3>Checks</h3>
+    ${Object.entries(p.gates).map(([k, g]) => `<div class="slider"><span title="${esc(g.why)}">${esc(k)}</span><input type="number" value="${esc(g.value)}" data-gate="${esc(k)}"><select data-gate-mode="${esc(k)}"><option ${g.mode === 'hard' ? 'selected' : ''}>hard</option><option ${g.mode === 'soft' ? 'selected' : ''}>soft</option></select></div>`).join('')}
+    ${(p.learned?.explain ?? []).length ? `<h3>What it has learned</h3><ul>${p.learned.explain.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}
+    ${(p.lessons ?? []).length ? `<h3>Lessons from your notes</h3><ul>${p.lessons.map((x) => `<li>${esc(x.text ?? x)}</li>`).join('')}</ul>` : ''}
+    <p class="fine-print">${esc(snap.status.unprocessedNotes)} feedback notes waiting for the agent. Scores update at the next daily sync.</p>
+    <div class="row end"><button class="primary" id="prefs-save">Save preferences</button></div></div>`);
+}
+
+async function savePrefs(core) {
+  const p = prefsBase;
+  const weights = {};
+  $$('#sheet [data-weight]').forEach((i) => { if (Number(i.value) !== p.weights[i.dataset.weight]) weights[i.dataset.weight] = Number(i.value); });
+  const gates = {};
+  $$('#sheet [data-gate]').forEach((i) => {
+    const k = i.dataset.gate;
+    const g = { value: Number(i.value), mode: $(`#sheet [data-gate-mode="${k}"]`).value };
+    if (g.value !== p.gates[k].value || g.mode !== p.gates[k].mode) gates[k] = g;
+  });
+  if (!Object.keys(weights).length && !Object.keys(gates).length) { $('#sheet').close(); toast('No changes'); return; }
+  await write(`${API}/profile`, { weights, gates });
+  $('#sheet').close();
+  toast('Preferences saved. Scores update at the next daily sync.');
+  await core.load();
+}
+
+function openCrawl() {
+  openSheet(`<form id="crawl-form" class="sheet-body"><p class="eyebrow">Next agent run</p><h2>Commission a crawl</h2>
+    <p class="fine-print">The next run sweeps your saved searches, refreshes stale listings and handles this request first. It runs in your real Chrome on the PC.</p>
+    <label for="crawl-note">What should it look for?</label><textarea id="crawl-note" rows="3" maxlength="1000" placeholder="e.g. add Holladay, or recheck the Creek Rd price"></textarea>
+    <label for="crawl-zips">Extra ZIP codes · optional</label><input id="crawl-zips" placeholder="84117, 84047">
+    <div class="row end"><button class="primary" id="crawl-submit" type="button">Queue it</button></div></form>`);
+}
+
+async function submitCrawl(core) {
+  const zips = $('#crawl-zips').value.split(/[\s,]+/).filter(Boolean);
+  await write(`${API}/crawl-request`, { note: $('#crawl-note').value, zips });
+  $('#sheet').close();
+  toast('Crawl queued. The next agent run picks it up.');
+  await core.load();
+}
+
+let coreRef = null;
+document.addEventListener('click', (e) => {
+  const el = e.target.closest('button');
+  if (!el || !coreRef || !el.closest('#sheet')) return;
+  if (el.id === 'prefs-save') savePrefs(coreRef).catch((err) => toast(err.message));
+  if (el.id === 'crawl-submit') submitCrawl(coreRef).catch((err) => toast(err.message));
+});
+
+const REASON_GROUPS = {
+  pass: ['too-far', 'too-small', 'too-low', 'overpriced', 'dated', 'ugly', 'layout', 'busy-street', 'no-garage'],
+  keep: ['great-location', 'love-space', 'good-value', 'views', 'lot-matters', 'age-fine'],
+};
+
+const adapter = {
+  id: 'houses',
+  title: 'Ski houses',
+  caption: 'Salt Lake ski houses',
+  noun: ['house', 'houses'],
+  photoOpensListing: false,
+  defaultLayout: (phone) => (phone ? 'swipe' : 'list'),
+  defaultView: 'shortlist',
+  views: [
+    { id: 'shortlist', title: 'Shortlist', description: 'Active listings that pass your hard checks, best fit first. Tap a house for the full picture.' },
+    { id: 'saved', title: 'Saved', description: 'Houses you saved.' },
+    { id: 'watch', title: 'Watching', description: 'Houses to keep an eye on for price cuts.' },
+    { id: 'new', title: 'New this week', description: 'First seen in the last seven days.' },
+    { id: 'all', title: 'All listings', description: 'Everything tracked, including ruled out and passed.', group: 'more' },
+    { id: 'passed', title: 'Passed', description: 'Houses you passed on. You can reset any decision.', group: 'more' },
+    { id: 'excluded', title: 'Ruled out', description: 'Fails a hard check, or no longer listed.', group: 'more' },
+  ],
+  defaultSort: 'fit',
+  sorts: [
+    { id: 'fit', label: 'Best fit', explanation: 'Highest fit first. Fit blends your weights with what you have saved, passed and picked.' },
+    { id: 'leverage', label: 'Most negotiable', explanation: 'Longest on market, price cuts and incentive language first.' },
+    { id: 'price-asc', label: 'Price: low to high', explanation: 'Lowest asking price first.' },
+    { id: 'price-desc', label: 'Price: high to low', explanation: 'Highest asking price first.' },
+    { id: 'ppsf', label: 'Price per sq ft', explanation: 'Lowest price per square foot first.' },
+    { id: 'drive', label: 'Shortest drive', explanation: 'Shortest average free-flow drive to Snowbird and Solitude first.' },
+    { id: 'new', label: 'Newest', explanation: 'Most recently first seen first.' },
+  ],
+  filterBar: {
+    html: '<div class="filter-bar"><label class="search"><span class="sr-only">Search</span><input id="search" type="search" placeholder="Search address or description…" aria-label="Search houses"></label></div>',
+    bind(onChange) { $('#search').addEventListener('input', onChange); },
+    reset() { $('#search').value = ''; },
+  },
+  actions: [
+    { id: 'prefs', label: 'Preferences', run: (core) => { coreRef = core; openPrefs(); } },
+    { id: 'crawl', label: 'Commission crawl', run: (core) => { coreRef = core; openCrawl(); } },
+  ],
+
+  async load() {
+    snap = normalize(await request(`${API}/listings`));
+    const s = snap.status;
+    const g = snap.profile.gates ?? {};
+    const fmt = (d) => new Date(d).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+    const check = (k, text) => (g[k] ? { text, mode: g[k].mode } : null);
+    const checks = [
+      check('maxPrice', `under ${short(g.maxPrice?.value)}`), check('minBeds', `${g.minBeds?.value}+ beds`), check('minFaultDistanceM', `fault > ${g.minFaultDistanceM?.value} m`),
+      check('minSqft', `${g.minSqft?.value?.toLocaleString()}+ sq ft`), check('garage', 'garage'), check('minElevationFt', `${g.minElevationFt?.value?.toLocaleString()}+ ft`),
+    ].filter(Boolean);
+    return {
+      items: snap.listings.map(toModel),
+      token: snap.token,
+      sidebar: [
+        { title: 'Your checks', text: `Must: ${checks.filter((c) => c.mode === 'hard').map((c) => c.text).join(' · ') || 'none'}. Prefer: ${checks.filter((c) => c.mode !== 'hard').map((c) => c.text).join(' · ') || 'none'}.` },
+        { title: 'Latest crawl', text: [s.lastRun ? fmt(s.lastRun.importedAt) : 'No crawl yet', s.pendingRequests.length ? `${s.pendingRequests.length} crawl queued` : null, snap.exportedAt ? `scores changed ${fmt(snap.exportedAt)}` : null].filter(Boolean).join(' · ') },
+      ],
+      footerHtml: 'Drive times assume no traffic. Elevation from USGS, faults from UGS. Check everything at the source.',
+    };
+  },
+
+  filter(models, view) {
+    const q = ($('#search')?.value ?? '').toLowerCase().trim();
+    return models.filter((m) => inView(m, view) && (!q || `${m.raw.address} ${m.raw.remarks ?? ''}`.toLowerCase().includes(q)));
+  },
+  count: (models, view) => models.filter((m) => inView(m, view)).length,
+  sort: (models, sort) => [...models].sort((a, b) => (SORTS[sort] ?? SORTS.fit)(a) - (SORTS[sort] ?? SORTS.fit)(b)),
+  notice() {
+    const last = snap?.status?.lastRun?.importedAt;
+    const days = last ? (Date.now() - new Date(last).getTime()) / DAY : null;
+    // Crawls run Mondays and Thursdays (or on request), so more than 5 days means a missed run.
+    return days !== null && days > 5 ? `Listings last crawled ${Math.floor(days)} days ago. Is the PC on?` : '';
+  },
+  resultText: (rows) => `${rows.length} ${rows.length === 1 ? 'house' : 'houses'} in this view`,
+  deckEligible: (m) => !m.raw.missingSince && !m.raw.score.hardFail,
+  photo,
+  detailSections,
+  afterDecisionNote: 'Scores catch up at the next daily sync.',
+  reasons: null, // set after load (labels come from the snapshot)
+  compareRows: [
+    ['Price', (m) => money(m.raw.price)],
+    ['Fit / leverage', (m) => `${m.raw.score.fit ?? '—'} / ${m.raw.leverage?.score ?? 0}`],
+    ['Beds / baths', (m) => `${m.raw.beds ?? '?'} / ${m.raw.baths ?? '?'}`],
+    ['Sq ft', (m) => m.raw.sqft?.toLocaleString() ?? '?'],
+    ['$/sq ft', (m) => (m.raw.ppsf ? `$${m.raw.ppsf}` : '?')],
+    ['Year built', (m) => m.raw.yearBuilt ?? '?'],
+    ['Lot', (m) => (m.raw.lotSqft ? `${(m.raw.lotSqft / 43560).toFixed(2)} ac` : '?')],
+    ['Drive to resorts', (m) => (m.raw.avgDrive ? `${Math.round(m.raw.avgDrive)} min avg` : '?')],
+    ['Elevation', (m) => (m.raw.enrichment?.elevation?.value ? `${m.raw.enrichment.elevation.value.toLocaleString()} ft` : '?')],
+    ['Days listed', (m) => m.raw.daysOnMarket ?? '?'],
+    ['Pros', (m) => m.pros.map((x) => x.text).join('; ') || '—'],
+    ['Cons', (m) => m.cons.map((x) => x.text).join('; ') || '—'],
+  ],
+  landmarks: () => (snap?.profile?.destinations ?? []).map((d) => ({ name: d.name, lat: d.lat, lng: d.lng })),
+  pinLabels: [['price', 'Price', (m) => m.shortPrice], ['fit', 'Fit', (m) => m.score.value ?? '—'], ['drive', 'Drive', (m) => m.tileMeta || '?']],
+
+  async decide(m, decision, { note = '', reasons = [], keepNote = '', direct = false } = {}) {
+    const body = { id: m.id, decision: decision ?? 'clear', reasons, note, keepNote };
+    const res = await (direct ? request(`${API}/decision`, body) : write(`${API}/decision`, body));
+    m.raw.decision = res.state ?? null;
+  },
+
+  pairwise: {
+    donePairs: () => snap?.comparisons?.pairs ?? [],
+    count: () => snap?.comparisons?.count ?? 0,
+    components: (m) => m.raw.score.evidence.map((e) => ({ key: e.key, value: e.value, weight: e.weight })),
+    tags: { drive: 'Location', size: 'Space', value: 'Price', elevation: 'Elevation', age: 'Age', lot: 'Lot', garage: 'Garage' },
+    async save(vote, isNew = false, direct = false) {
+      await (direct ? request(`${API}/compare`, vote) : write(`${API}/compare`, vote));
+      if (isNew) { snap.comparisons.count++; snap.comparisons.pairs.push([vote.a, vote.b]); }
+    },
+  },
+};
+
+// Reason labels come from the snapshot; set them once it has loaded.
+const load = adapter.load;
+adapter.load = async () => {
+  const d = await load();
+  adapter.reasons = snap.reasons ? { labels: snap.reasons, ...REASON_GROUPS } : null;
+  return d;
+};
+
+export default adapter;

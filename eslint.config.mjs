@@ -18,6 +18,8 @@ const eslintConfig = [
       "out/**",
       "build/**",
       "next-env.d.ts",
+      // Vendored third-party code served by Fieldnotes as-is.
+      "src/fieldnotes-ui/leaflet.js",
     ],
   },
 ];

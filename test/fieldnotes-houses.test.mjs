@@ -128,6 +128,8 @@ test('A/B picks validate, upsert by client id, and drop entries the PC has synce
   const first = await addComparison(store, { id: uid(1), a: 'redfin:1', b: 'redfin:2', winner: 'a', why: [] });
   const retry = await addComparison(store, { id: uid(1), a: 'redfin:1', b: 'redfin:2', winner: 'a', why: ['size'] });
   assert.equal(retry.id, first.id);
+  // A late, tag-less copy of the same vote keeps the tags.
+  await addComparison(store, { id: uid(1), a: 'redfin:1', b: 'redfin:2', winner: 'a', why: [] });
   const second = await addComparison(store, { id: uid(2), a: 'redfin:2', b: 'redfin:3', winner: 'tie', why: [] });
   assert.ok(second.at > first.at);
   let { comparisons } = await liveState(store, []);
