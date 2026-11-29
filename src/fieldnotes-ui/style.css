@@ -1783,7 +1783,7 @@ body[data-collection="houses"] .photo img { object-fit: cover; }
 .reason-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 14px; }
 
 /* Map */
-.mapview { position: relative; margin-bottom: 40px; }
+.mapview { position: relative; z-index: 0; isolation: isolate; margin-bottom: 40px; } /* Leaflet panes stay under the fixed bars */
 .map-canvas { height: calc(100vh - 260px); height: calc(100dvh - 260px); min-height: 420px; background: var(--frame); box-shadow: inset 0 0 0 1px var(--line-strong); }
 .map-controls { position: absolute; top: 10px; right: 10px; z-index: 500; display: flex; background: var(--paper); box-shadow: inset 0 0 0 1px var(--line-strong); }
 .map-controls button { min-height: 34px; padding: 6px 12px; border: 0; border-radius: 0; background: transparent; color: var(--muted); font-size: 10px; letter-spacing: 0.12em; text-transform: uppercase; }
@@ -1861,6 +1861,8 @@ dialog.narrow { max-width: 620px; }
   .t-info b { font-size: 13px; }
   .map-canvas { height: calc(100dvh - 300px); min-height: 360px; margin: 0 -18px; }
   .compare-tray, #toast { bottom: calc(76px + env(safe-area-inset-bottom)); }
+  /* Houses: the 4:3 hero must follow the dialog width (clothing fixes the height at 380px). */
+  body[data-collection="houses"] .detail-gallery #hero-photo .photo { width: 100%; height: auto; aspect-ratio: 4 / 3; }
   .filter-bar:has(#clear) { grid-template-columns: minmax(0, 1fr) 96px; }
   .filter-bar:has(#clear) #clear { grid-row: 3; grid-column: 1 / -1; justify-self: start; }
   .sheet-body { padding: 22px 18px; }
@@ -1895,3 +1897,21 @@ dialog.narrow { max-width: 620px; }
 /* Free text in the quick response */
 .why-note { width: 100%; min-height: 42px; margin-top: 10px; padding: 9px 11px; border: 0; border-radius: 0; background: var(--paper); color: var(--ink); font: inherit; font-size: 12px; box-shadow: inset 0 0 0 1px var(--line-strong); }
 .why-note:focus { outline: none; box-shadow: inset 0 0 0 1px var(--ink); }
+
+/* Houses: the location slide (slide 2) */
+.map-slide { position: relative; z-index: 0; isolation: isolate; display: block; aspect-ratio: 4 / 3; background: var(--frame); } /* keeps Leaflet's panes under the card overlays */
+.swipe-card .swipe-info, .swipe-card .photo-dots, .swipe-card .stamp { z-index: 2; }
+.swipe-card .map-slide { position: absolute; inset: 0; aspect-ratio: auto; }
+.map-slide-canvas { position: absolute; inset: 0; pointer-events: none; }
+.map-slide-times { position: absolute; top: 20px; left: 10px; right: 10px; z-index: 500; display: flex; flex-wrap: wrap; gap: 4px; pointer-events: none; }
+.map-slide-times span { padding: 4px 7px; background: rgba(10, 10, 10, 0.88); color: var(--soft); font-size: 10px; letter-spacing: 0.06em; text-transform: uppercase; }
+.map-slide-times b { color: var(--ink); font: 700 13px var(--heading); letter-spacing: 0; text-transform: none; }
+.map-slide-note { position: absolute; left: 10px; right: 10px; top: 76px; z-index: 500; color: var(--muted); font-size: 9.5px; text-shadow: 0 1px 2px #000; pointer-events: none; }
+.swipe-card .map-slide-note { display: none; }
+.pin.house-pin { background: var(--ink); color: var(--paper); font-size: 10px; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; }
+/* The house label hangs below its point so it never collides with resort labels above theirs. */
+.pin.house-pin { transform: translate(-50%, 7px); z-index: 3; }
+.pin.house-pin::after { top: -5px; bottom: auto; border: 5px solid transparent; border-top: 0; border-bottom-color: var(--ink); }
+.map-thumb { display: grid; place-items: center; aspect-ratio: 1; background: var(--raised); }
+.map-thumb span { color: var(--ink); font-size: 10px; letter-spacing: 0.12em; text-transform: uppercase; }
+.map-slide .leaflet-control-attribution { font-size: 8px; }

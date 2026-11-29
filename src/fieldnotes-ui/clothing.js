@@ -262,7 +262,7 @@ const adapter = {
     return sortCollection(models.map((m) => m.raw), sort, rates).map((r) => byId.get(r.candidate.id));
   },
   notice: (state) => (state.view === 'all' && !state.items.some((m) => m.score.qualified) ? '0 strong matches. Each listing below shows its score and the evidence that needs review.' : ''),
-  resultText(rows, view) {
+  resultText(rows) {
     const sources = new Set(rows.map((m) => m.raw.candidate.source)).size;
     return `${rows.length} ${rows.length === 1 ? 'piece' : 'pieces'} · ${sources} ${sources === 1 ? 'source' : 'sources'}`;
   },

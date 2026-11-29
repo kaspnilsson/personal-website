@@ -1,6 +1,6 @@
 // Map layout for collections whose records carry coordinates. Leaflet is vendored and
 // loaded on first use from the same-origin assets route; tiles are CARTO's dark basemap.
-import { $, esc } from './util.js';
+import { $, esc, loadLeaflet, addBasemap } from './util.js';
 
 export function initMap(core) {
   const { adapter, state, byId } = core;
@@ -8,24 +8,7 @@ export function initMap(core) {
   let layer = null;
   let fitted = false;
   let previewId = null;
-  let loading = null;
   let lastRows = [];
-
-  function loadLeaflet() {
-    if (window.L) return Promise.resolve();
-    loading ??= new Promise((resolve, reject) => {
-      const css = document.createElement('link');
-      css.rel = 'stylesheet';
-      css.href = '/fieldnotes/assets/leaflet.css';
-      document.head.append(css);
-      const s = document.createElement('script');
-      s.src = '/fieldnotes/assets/leaflet.js';
-      s.onload = resolve;
-      s.onerror = () => { loading = null; reject(new Error('The map could not load.')); };
-      document.head.append(s);
-    });
-    return loading;
-  }
 
   const labels = adapter.pinLabels ?? [['price', 'Price', (m) => m.shortPrice ?? '']];
   const labelKey = () => { const k = state.pinLabel ?? labels[0][0]; return labels.some(([id]) => id === k) ? k : labels[0][0]; };
@@ -42,11 +25,8 @@ export function initMap(core) {
     await loadLeaflet();
     const L = window.L;
     if (!map) {
-      map = L.map('map-canvas', { zoomControl: innerWidth > 750 });
-      L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
-        subdomains: 'abcd', maxZoom: 19,
-        attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> &copy; <a href="https://carto.com/attributions">CARTO</a>',
-      }).addTo(map);
+      map = L.map('map-canvas', { zoomControl: innerWidth > 750, maxZoom: 16 });
+      addBasemap(L, map);
       for (const p of adapter.landmarks?.(state.data) ?? []) {
         L.marker([p.lat, p.lng], { icon: L.divIcon({ className: 'pin-wrap', html: `<div class="pin landmark">${esc(p.name)}</div>`, iconSize: null }), interactive: false, keyboard: false }).addTo(map);
       }
