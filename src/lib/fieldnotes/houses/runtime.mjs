@@ -8,6 +8,7 @@ export const PREFIX = 'househunt:v1';
 export const decisionKey = (id) => `${PREFIX}:decision:${id}`;
 export const requestsKey = `${PREFIX}:requests`;
 export const profileKey = `${PREFIX}:profile`;
+export const comparisonsKey = `${PREFIX}:comparisons`;
 const DECISIONS = new Set(['save', 'watch', 'pass', 'clear']);
 
 export function decryptHouses(envelope, master) {
@@ -62,6 +63,8 @@ async function update(store, key, fallback, mutate) {
 
 export const MAX_EVENTS_PER_HOUSE = 500;
 export const MAX_PENDING_REQUESTS = 100;
+export const MAX_UNSYNCED_COMPARISONS = 2000;
+const WINNERS = new Set(['a', 'b', 'tie', 'neither']);
 export class HouseWriteError extends Error {
   constructor(code) { super(code); this.code = code; }
 }
@@ -116,13 +119,57 @@ export function decisionSummary(rec, since) {
   return { state: rec.state ?? null, lastAt: events.at(-1)?.at ?? null, rev: rec.revision ?? 0, unsyncedNotes: events.filter((e) => e.note && e.at > since).length };
 }
 
+/** A/B pick: two distinct known listings, a winner, and up to four component tags. */
+export function validateComparison(value, listingIds, componentKeys) {
+  const { id, a, b, winner, why = [] } = value ?? {};
+  const ok = (x) => typeof x === 'string' && /^redfin:\d{1,12}$/.test(x) && listingIds.has(x);
+  if (typeof id !== 'string' || !/^[0-9a-f-]{36}$/i.test(id)) return null;
+  if (!ok(a) || !ok(b) || a === b || !WINNERS.has(winner)) return null;
+  if (!Array.isArray(why) || why.length > 4 || new Set(why).size !== why.length || !why.every((k) => typeof k === 'string' && componentKeys.includes(k))) return null;
+  return { id, a, b, winner, why };
+}
+
+/**
+ * Append-only A/B picks. Times never go backwards within the list, so everything at or
+ * before the snapshot's `syncedThrough` is already on the PC and can be dropped.
+ * @param {{ get: Function, compareAndSwap: Function }} store
+ * @param {{ a: string, b: string, winner: string, why: string[] }} input
+ * @param {string | null} [syncedThrough]
+ */
+export function addComparison(store, input, syncedThrough = null) {
+  let saved = null;
+  return update(store, comparisonsKey, { revision: 0, comparisons: [] }, (rec) => {
+    const open = (rec.comparisons ?? []).filter((c) => !syncedThrough || c.at > syncedThrough);
+    const now = later(open.at(-1)?.updatedAt ?? open.at(-1)?.at ?? syncedThrough, new Date().toISOString());
+    const existing = open.find((c) => c.id === input.id);
+    if (existing) {
+      // Same vote again: a retry, or tags added after the pick. The winner never changes.
+      existing.why = input.why;
+      existing.updatedAt = now;
+      saved = existing;
+    } else {
+      if (open.length >= MAX_UNSYNCED_COMPARISONS) throw new HouseWriteError('picks-full');
+      saved = { id: input.id, a: input.a, b: input.b, winner: input.winner, why: input.why, at: later(open.at(-1)?.at ?? syncedThrough, new Date().toISOString()), updatedAt: now, via: 'hosted' };
+      open.push(saved);
+    }
+    rec.comparisons = open;
+    return rec;
+  }).then((r) => (r ? saved : null));
+}
+
 export async function liveState(store, ids) {
-  const [rawDecisions, rawRequests, rawProfile] = await Promise.all([
+  const [rawDecisions, rawRequests, rawProfile, rawComparisons] = await Promise.all([
     store.getMany(ids.map(decisionKey)),
     store.get(requestsKey),
     store.get(profileKey),
+    store.get(comparisonsKey),
   ]);
   const decisions = {};
   rawDecisions.forEach((raw, i) => { if (raw) decisions[ids[i]] = JSON.parse(raw); });
-  return { decisions, requests: rawRequests ? JSON.parse(rawRequests).requests ?? [] : [], profileEdits: rawProfile ? JSON.parse(rawProfile) : null };
+  return {
+    decisions,
+    requests: rawRequests ? JSON.parse(rawRequests).requests ?? [] : [],
+    profileEdits: rawProfile ? JSON.parse(rawProfile) : null,
+    comparisons: rawComparisons ? JSON.parse(rawComparisons).comparisons ?? [] : [],
+  };
 }
