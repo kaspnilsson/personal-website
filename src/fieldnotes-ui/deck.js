@@ -49,7 +49,8 @@ export function initDeck(core) {
 
   // The deck follows the view you are in (and its filters): unrated records, best first.
   function build() {
-    const fresh = core.rows().filter((m) => eligible(m) && !m.status).sort((a, b) => (b.score?.value ?? 0) - (a.score?.value ?? 0));
+    // Swiping is visual: records without a photo stay in List and Grid instead.
+    const fresh = core.rows().filter((m) => eligible(m) && !m.status && m.photoCount > 0).sort((a, b) => (b.score?.value ?? 0) - (a.score?.value ?? 0));
     const q = [];
     fresh.forEach((m, i) => {
       q.push({ type: 'one', id: m.id });
@@ -71,8 +72,9 @@ export function initDeck(core) {
       return `<article class="ab-card ${cls}"><h2>This or that?</h2><div class="ab-opts">${opt(it.a, 'a')}${opt(it.b, 'b')}</div></article>`;
     }
     const m = byId(it.id);
-    return `<article class="swipe-card ${cls}" data-id="${esc(m.id)}">
-      ${adapter.photo(m, { eager: true, className: 'swipe-photo' })}
+    const dots = m.photoCount > 1 ? `<div class="photo-dots">${Array.from({ length: Math.min(m.photoCount, 12) }, (_, i) => `<span class="${i === 0 ? 'on' : ''}"></span>`).join('')}</div>` : '';
+    return `<article class="swipe-card ${cls}" data-id="${esc(m.id)}" data-photo-index="0">
+      ${adapter.photo(m, { eager: true, className: 'swipe-photo' })}${dots}
       <div class="stamp s-save">Save</div><div class="stamp s-pass">Pass</div><div class="stamp s-watch">Watch</div>
       <div class="swipe-info">
         <div class="swipe-head"><span class="card-price">${esc(m.shortPrice ?? '')}</span><span class="score-number">${m.score?.value ?? '—'}<small>/100</small></span></div>
@@ -92,7 +94,8 @@ export function initDeck(core) {
     const [top, next] = queue;
     if (top?.type === 'ab') sessionPairs.add(pairKey(top.a, top.b)); // reserved once shown
     const undoBtn = `<button data-swipe="undo" class="round small" aria-label="Undo" ${undoStack.length ? '' : 'disabled'}>↶</button>`;
-    const meta = `<div class="deck-meta"><span>${remaining()} to rate${pairwise ? ` · ${pairwise.count()} this-or-that picks` : ''}</span>${pairwise ? '<button data-more-ab class="text-button">More this-or-that</button>' : ''}</div>`;
+    const noPhoto = core.rows().filter((m) => eligible(m) && !m.status && !(m.photoCount > 0)).length;
+    const meta = `<div class="deck-meta"><span>${remaining()} to rate${noPhoto ? ` · ${noPhoto} no photo` : ''}${pairwise ? ` · ${pairwise.count()} picks` : ''}</span>${pairwise ? '<button data-more-ab class="text-button">More pairs</button>' : ''}</div>`;
     const el = $('#deck');
     if (!top) {
       el.innerHTML = `<div class="deck-empty"><h2>You're caught up</h2><p>Every ${esc(adapter.noun[0])} in reach has a call.${pairwise ? ' This-or-that picks still sharpen the ranking.' : ''}</p>
@@ -126,7 +129,7 @@ export function initDeck(core) {
     card.addEventListener('pointerdown', (e) => {
       if (e.button !== 0 || dragging || !e.isPrimary) return;
       dragging = true; moved = false; pid = e.pointerId; sx = e.clientX; sy = e.clientY; dx = 0; dy = 0;
-      card.setPointerCapture(e.pointerId);
+      try { card.setPointerCapture(e.pointerId); } catch { /* pointer already gone */ }
       card.classList.add('dragging');
     });
     card.addEventListener('pointermove', (e) => {
@@ -144,9 +147,27 @@ export function initDeck(core) {
       const d = dirFor(dx, dy);
       if (d) return fly(card, d, dx, dy);
       reset();
-      if (!moved) core.detail(card.dataset.id);
+      if (moved) return;
+      // Tap the left or right third for photos (as in dating apps); the middle opens details.
+      const m = byId(card.dataset.id);
+      const box = card.getBoundingClientRect();
+      const x = (e.clientX - box.left) / box.width;
+      if (m?.photoCount > 1 && (x < 0.3 || x > 0.7)) return flipPhoto(card, m, x < 0.3 ? -1 : 1);
+      core.detail(card.dataset.id);
     });
     card.addEventListener('pointercancel', (e) => { if (e.pointerId !== pid) return; dragging = false; card.classList.remove('dragging'); reset(); });
+  }
+
+  function flipPhoto(card, m, step) {
+    const max = Math.min(m.photoCount, 12);
+    const index = Math.max(0, Math.min(max - 1, Number(card.dataset.photoIndex || 0) + step));
+    if (index === Number(card.dataset.photoIndex || 0)) return;
+    card.dataset.photoIndex = String(index);
+    const holder = document.createElement('div');
+    holder.innerHTML = adapter.photo(m, { eager: true, className: 'swipe-photo', index, fallbacks: false });
+    card.querySelector('.photo').replaceWith(holder.firstElementChild);
+    adapter.hydrate?.(card);
+    card.querySelectorAll('.photo-dots span').forEach((s, i) => s.classList.toggle('on', i === index));
   }
 
   function fly(card, d, dx = 0, dy = 0) {
@@ -251,11 +272,14 @@ export function initDeck(core) {
       : Object.entries(pairwise?.tags ?? {});
     if (!opts.length) return;
     why = { ...ctx, chosen: new Set() };
-    $('#why').innerHTML = `<span class="why-q">${ctx.kind === 'decision' ? 'Why?' : 'What decided it?'}</span>${opts.map(([k, v]) => `<button data-why="${esc(k)}">${esc(v)}</button>`).join('')}`;
+    const q = ctx.kind === 'decision' ? (ctx.decision === 'pass' ? 'Why not?' : 'What do you like?') : 'What decided it?';
+    $('#why').innerHTML = `<div class="why-head"><span class="why-q">${q}</span><button class="text-button" data-why-done>Done</button></div><div class="why-chips">${opts.map(([k, v]) => `<button data-why="${esc(k)}">${esc(v)}</button>`).join('')}</div>`;
+    $('#why').classList.toggle('is-pass', ctx.kind === 'decision' && ctx.decision === 'pass');
     $('#why').hidden = false;
     arm();
   }
-  function arm() { clearTimeout(why.timer); why.timer = setTimeout(() => flushWhy(), 6000); }
+  // Stays up while you tap; closes 8 s after the last tap, on Done, or on the next swipe.
+  function arm() { clearTimeout(why.timer); why.timer = setTimeout(() => flushWhy(), 8000); }
   function hideWhy() { flushWhy(); }
 
   // direct: on page hide, send now (keepalive) rather than behind queued writes.
@@ -304,10 +328,12 @@ export function initDeck(core) {
       return true;
     }
     if (el.dataset.pick) { pick(el.dataset.pick); return true; }
+    if (el.hasAttribute('data-why-done')) { flushWhy(); return true; }
     if (el.dataset.why && why) {
       const k = el.dataset.why;
       if (why.chosen.has(k)) why.chosen.delete(k);
       else if (why.chosen.size >= MAX_WHY) { arm(); toast(`Up to ${MAX_WHY} reasons`); return true; }
+      // (a pass with reasons is the most useful signal the deck collects)
       else why.chosen.add(k);
       el.classList.toggle('on', why.chosen.has(k));
       arm();

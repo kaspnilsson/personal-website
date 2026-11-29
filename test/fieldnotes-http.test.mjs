@@ -98,3 +98,11 @@ test('JSON and HTML responses carry private cache, anti-indexing, and browser is
   assert.equal(redirect.headers.get('location'), '/fieldnotes');
   assert.equal(redirect.headers.get('cache-control'), 'private, no-store');
 });
+
+test('reviews accept up to six distinct known reasons', () => {
+  assert.deepEqual(validateReview({ id: 'fixture-item', status: 'rejected', reasons: ['fit', 'price'] }), { id: 'fixture-item', status: 'rejected', note: '', reasons: ['fit', 'price'] });
+  assert.deepEqual(validateReview({ id: 'fixture-item', status: 'rejected', reasons: [] }), { id: 'fixture-item', status: 'rejected', note: '' });
+  for (const reasons of [['made-up'], ['fit', 'fit'], 'fit', ['fit', 'price', 'style', 'condition', 'color', 'similar', 'fees']]) {
+    assert.equal(validateReview({ id: 'fixture-item', status: 'rejected', reasons }), null, JSON.stringify(reasons));
+  }
+});
