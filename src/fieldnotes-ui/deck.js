@@ -5,7 +5,9 @@ import { $, esc, toast, newId } from './util.js';
 
 export function initDeck(core) {
   const { adapter, byId } = core;
-  const pairwise = adapter.pairwise ?? null;
+  // This-or-that is switched off: two half-cards did not give enough context to choose.
+  // Past votes stay stored and keep informing the ranking.
+  const pairwise = null;
   let queue = null;
   const undoStack = [];
   const sessionPairs = new Set();

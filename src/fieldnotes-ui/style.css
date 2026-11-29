@@ -1731,7 +1731,7 @@ body[data-collection="houses"] .photo img { object-fit: cover; }
 .swipe-card.behind, .ab-card.behind { transform: translateY(10px) scale(0.96); opacity: 0.5; pointer-events: none; }
 .swipe-card .photo { position: absolute; inset: 0; aspect-ratio: auto; height: 100%; pointer-events: none; }
 .swipe-card .photo img { object-fit: cover; }
-.swipe-info { position: absolute; left: 0; right: 0; bottom: 0; padding: 80px 18px 16px; background: linear-gradient(transparent, rgba(10, 10, 10, 0.72) 30%, rgba(10, 10, 10, 0.96)); pointer-events: none; }
+.swipe-info { position: absolute; left: 0; right: 0; bottom: 0; padding: 56px 18px 16px; background: linear-gradient(transparent, rgba(10, 10, 10, 0.35) 30%, rgba(10, 10, 10, 0.78)); text-shadow: 0 1px 3px rgba(0, 0, 0, 0.85), 0 0 1px rgba(0, 0, 0, 0.9); pointer-events: none; }
 .swipe-head { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
 .swipe-head .card-price { font-size: 28px; }
 .swipe-head .score-number { color: var(--ink); font-size: 18px; }
@@ -1930,3 +1930,17 @@ body[data-collection="houses"] #hero-photo .photo.map-slide, body[data-collectio
 /* Small details hero on phones: compact stats, no caption (the gallery caption has it) */
 #hero-photo .map-slide-stats p { display: none; }
 @media (max-width: 599px) { #hero-photo .map-slide-times b { font-size: 14px; } #hero-photo .map-slide-stats { padding: 26px 12px 8px; } }
+
+/* Details gallery: swipe or tap left/right, arrows, counter, one scrolling thumbnail strip */
+#hero-photo { position: relative; touch-action: pan-y; user-select: none; -webkit-user-select: none; }
+#hero-slot .photo img { pointer-events: none; }
+.hero-nav { position: absolute; top: 50%; z-index: 3; display: grid; place-items: center; width: 40px; height: 56px; margin-top: -28px; padding: 0; border: 0; border-radius: 0; background: rgba(10, 10, 10, 0.7); color: var(--ink); font-size: 28px; line-height: 1; }
+.hero-nav:hover { background: var(--ink); color: var(--paper); }
+.hero-nav.prev { left: 0; }
+.hero-nav.next { right: 0; }
+.hero-count { position: absolute; right: 8px; bottom: 8px; z-index: 3; padding: 3px 7px; background: rgba(10, 10, 10, 0.8); color: var(--ink); font-size: 10px; letter-spacing: 0.12em; pointer-events: none; }
+#detail-content > *, .detail-gallery, #hero-photo { min-width: 0; }
+#detail .thumbnails { flex-wrap: nowrap; overflow-x: auto; max-width: 100%; scroll-snap-type: x proximity; padding-bottom: 4px; scrollbar-width: thin; }
+#detail .thumbnails button { flex: none; width: 64px; scroll-snap-align: center; }
+#detail .thumbnails button.active { box-shadow: 0 0 0 2px var(--ink); }
+.swipe-info .pc .con { color: var(--soft); }
