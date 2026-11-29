@@ -25,7 +25,7 @@ export async function browserCatalog() {
   const records = await store.getMany(source.catalog.items.map(row => reviewStorageKey(row.reviewKey)));
   const items = source.catalog.items.map((row, index) => {
     const state = records[index] ? JSON.parse(records[index]).state : null;
-    return browserRow(expireStock(state ? { ...row, status: state.status, reviewNote: state.reviewNote ?? '' } : row));
+    return browserRow(expireStock(state ? { ...row, status: state.status, reviewNote: state.reviewNote ?? '', reviewReasons: state.reviewReasons ?? [] } : row));
   });
   return { ...source.catalog, items };
 }

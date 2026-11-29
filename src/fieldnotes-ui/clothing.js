@@ -78,7 +78,7 @@ function toModel(r) {
     score: { value: r.score, qualified: !!r.qualified, caption: 'Match' },
     status: TO_CORE[r.status] ?? null,
     note: r.reviewNote ?? '',
-    reasons: [],
+    reasons: r.reviewReasons ?? [],
     link: link ? { url: link, label: 'Open listing' } : null,
     source: sourceName(c),
     photoCount: capturedImageUrls(c).length,
@@ -285,9 +285,16 @@ const adapter = {
     ['Fit cautions', (m) => m.raw.cautions.join('; ') || 'None recorded'],
     ['Deal quality', (m) => m.raw.deal.label],
   ],
-  async decide(m, decision, { note = '' } = {}) {
+  // Quick "why" reasons after a swipe and in details; they feed the clothing feedback text.
+  reasons: {
+    labels: { fit: 'Wrong fit or size', price: 'Too expensive', style: 'Not my style', condition: 'Condition', color: 'Color', similar: 'Have something similar', fees: 'Fees or shipping', photos: 'Not enough to judge', brand: 'Not this brand', 'love-style': 'Love the style', 'good-price': 'Good price', 'should-fit': 'Should fit well', rare: 'Hard to find' },
+    pass: ['fit', 'price', 'style', 'condition', 'color', 'similar', 'fees', 'brand', 'photos'],
+    keep: ['love-style', 'good-price', 'should-fit', 'rare'],
+  },
+  async decide(m, decision, { note = '', reasons = [], direct = false } = {}) {
     const status = FROM_CORE[decision] ?? 'new';
-    await write('/fieldnotes/api/review', { id: m.id, status, note });
+    const body = { id: m.id, status, note, ...(reasons.length && status !== 'new' ? { reasons } : {}) };
+    await (direct ? request('/fieldnotes/api/review', body) : write('/fieldnotes/api/review', body));
     m.raw.status = status;
     if (note) m.raw.reviewNote = note;
   },

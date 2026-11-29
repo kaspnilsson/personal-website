@@ -1691,7 +1691,8 @@ dialog::backdrop {
 .filter-bar:has(#clear) { grid-template-columns: minmax(190px, 1fr) minmax(130px, 170px) minmax(105px, 135px) auto auto; }
 .filter-bar:has(> :only-child) { grid-template-columns: minmax(190px, 460px); }
 body[data-mode="swipe"] .result-strip, body[data-mode="swipe"] .main-footer,
-body[data-mode="swipe"] #below, body[data-mode="map"] .main-footer, body[data-mode="map"] #below { display: none; }
+body[data-mode="swipe"] #below, body[data-mode="map"] .main-footer, body[data-mode="map"] #below,
+body[data-mode="swipe"] .load-more-wrap, body[data-mode="map"] .load-more-wrap { display: none; }
 
 /* Houses photographs are landscape */
 body[data-collection="houses"] .card .photo, body[data-collection="houses"] #hero-photo .photo { aspect-ratio: 4 / 3; }
@@ -1721,8 +1722,8 @@ body[data-collection="houses"] .photo img { object-fit: cover; }
 
 /* Swipe deck */
 .deck { max-width: 520px; margin: 0 auto; padding: 0 0 120px; }
-.deck-meta { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 10px; color: var(--muted); font-size: 10px; letter-spacing: 0.12em; text-transform: uppercase; }
-.deck-stack { position: relative; height: min(66vh, 660px); height: min(66dvh, 660px); }
+.deck-meta { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 10px; white-space: nowrap; color: var(--muted); font-size: 10px; letter-spacing: 0.12em; text-transform: uppercase; }
+.deck-stack { position: relative; height: min(660px, calc(100vh - 390px)); height: min(660px, calc(100dvh - 390px)); min-height: 360px; }
 .swipe-card, .ab-card { position: absolute; inset: 0; overflow: hidden; background: var(--frame); box-shadow: inset 0 0 0 1px var(--line-strong); user-select: none; -webkit-user-select: none; }
 .swipe-card { touch-action: none; cursor: grab; transition: transform 0.2s var(--ease); }
 .swipe-card.dragging { transition: none; cursor: grabbing; }
@@ -1773,8 +1774,10 @@ body[data-collection="houses"] .photo img { object-fit: cover; }
 }
 
 /* "Why?" chips after a swipe; reason chips in the details panel */
-.why { position: fixed; left: 220px; right: 0; bottom: 18px; z-index: 25; display: flex; justify-content: center; gap: 6px; overflow-x: auto; padding: 8px 16px; scrollbar-width: none; }
-.why-q { align-self: center; padding: 10px 12px; background: var(--ink); color: var(--paper); font-size: 10px; letter-spacing: 0.12em; text-transform: uppercase; white-space: nowrap; }
+.why { position: fixed; left: 220px; right: 0; bottom: 18px; z-index: 25; width: min(600px, calc(100vw - 260px)); margin: 0 auto; padding: 12px; background: var(--paper); box-shadow: inset 0 0 0 1px var(--ink), 0 10px 30px rgba(0, 0, 0, 0.6); }
+.why-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; }
+.why-q { padding: 6px 10px; background: var(--ink); color: var(--paper); font-size: 10px; letter-spacing: 0.12em; text-transform: uppercase; white-space: nowrap; }
+.why-chips { display: flex; flex-wrap: wrap; gap: 6px; }
 .why button, .reason-chips button { min-height: 36px; padding: 8px 12px; border: 0; border-radius: 0; background: var(--paper); color: var(--soft); font-size: 10px; letter-spacing: 0.08em; text-transform: uppercase; white-space: nowrap; box-shadow: inset 0 0 0 1px var(--line-strong); }
 .why button.on, .reason-chips button.on { background: var(--ink); color: var(--paper); box-shadow: none; }
 .reason-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 14px; }
@@ -1825,8 +1828,10 @@ dialog.narrow { max-width: 620px; }
 .row.end { justify-content: flex-end; margin-top: 20px; }
 
 @media (max-width: 750px) {
-  .collections { grid-row: 1; grid-column: 1; align-self: center; margin: 0 0 0 112px; box-shadow: none; }
-  .collections a { flex: none; padding: 6px 8px; }
+  /* The collection switch gets its own row (it was hidden under the view tabs). */
+  .sidebar > nav.collections { display: flex; grid-row: 2; grid-column: 1 / -1; gap: 0; margin: 0; padding: 0; overflow: visible; box-shadow: inset 0 -1px 0 var(--line); }
+  .sidebar > nav.collections a { flex: 1; padding: 10px 8px; font-size: 11px; }
+  .sidebar > #nav-main { grid-row: 3; padding-top: 10px; }
   .layouts { position: fixed; left: 0; right: 0; bottom: 0; z-index: 35; justify-content: space-around; margin: 0; padding: 0 0 env(safe-area-inset-bottom); background: var(--paper); box-shadow: inset 0 1px 0 var(--line-strong); }
   .layouts button { flex: 1; flex-direction: column; justify-content: center; gap: 2px; min-height: 58px; padding: 6px 4px; font-size: 9px; }
   .layouts button[aria-pressed="true"] { box-shadow: inset 0 2px 0 var(--ink); }
@@ -1834,20 +1839,28 @@ dialog.narrow { max-width: 620px; }
   main { padding-bottom: calc(66px + env(safe-area-inset-bottom)); }
   .intro { flex-wrap: wrap; }
   .intro-actions .subtle { min-height: 34px; padding: 7px 10px; }
-  body[data-mode="swipe"] #view-description, body[data-mode="swipe"] .collection-tools { display: none; }
+  /* Phone swipe: the deck owns the screen (its meta line already shows what is left). */
+  body[data-mode="swipe"] .intro, body[data-mode="swipe"] .collection-tools { display: none; }
   .deck { padding-bottom: 12px; }
-  .deck-stack { height: calc(100dvh - 330px); min-height: 360px; }
-  .why { left: 0; bottom: calc(66px + env(safe-area-inset-bottom)); justify-content: flex-start; }
+  .deck { padding-top: 12px; }
+  .deck-stack { height: calc(100dvh - 400px); min-height: 300px; }
+  .why { left: 8px; right: 8px; width: auto; margin: 0; bottom: calc(66px + env(safe-area-inset-bottom)); }
+  .why-chips button { flex: 1 1 calc(50% - 6px); min-height: 44px; }
   .grid.tiles { grid-template-columns: repeat(3, 1fr); margin: 0 -18px; }
   .t-info { padding: 16px 5px 4px; font-size: 9px; }
   .t-info b { font-size: 13px; }
   .map-canvas { height: calc(100dvh - 300px); min-height: 360px; margin: 0 -18px; }
   .compare-tray, #toast { bottom: calc(76px + env(safe-area-inset-bottom)); }
-  .filter-bar:has(#clear) { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
-  .filter-bar:has(#clear) .search { grid-column: 1 / -1; }
-  .filter-bar:has(#clear) #clear { grid-column: 1 / -1; justify-self: start; }
+  .filter-bar:has(#clear) { grid-template-columns: minmax(0, 1fr) 96px; }
+  .filter-bar:has(#clear) #clear { grid-row: 3; grid-column: 1 / -1; justify-self: start; }
   .sheet-body { padding: 22px 18px; }
   .slider { grid-template-columns: 1fr; gap: 4px; }
   .bar { grid-template-columns: 120px 1fr 30px; }
 }
 @media (prefers-reduced-motion: reduce) { .swipe-card, .swipe-card.fly { transition: none; } }
+
+/* Swipe cards: tap the left or right edge for the previous or next photo */
+.photo-dots { position: absolute; top: 8px; left: 8px; right: 8px; z-index: 2; display: flex; gap: 4px; pointer-events: none; }
+.photo-dots span { flex: 1; height: 3px; background: rgba(10, 10, 10, 0.55); box-shadow: 0 0 0 1px rgba(229, 229, 229, 0.25); }
+.photo-dots span.on { background: var(--ink); }
+.swipe-card .stamp { z-index: 3; }
