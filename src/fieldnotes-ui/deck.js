@@ -1,0 +1,295 @@
+// Swipe deck shared by every collection: right = save, left = pass, up = watch, with
+// undo and optional "why" chips. Collections with a pairwise learner also get
+// "this or that" cards: two similar-scoring records with different strengths.
+import { $, esc, toast, newId } from './util.js';
+
+export function initDeck(core) {
+  const { adapter, state, byId } = core;
+  const pairwise = adapter.pairwise ?? null;
+  let queue = null;
+  const undoStack = [];
+  const sessionPairs = new Set();
+  let opSeq = 0;
+  let why = null;
+  const MAX_WHY = 4;
+  const eligible = (m) => adapter.deckEligible ? adapter.deckEligible(m) : !m.dim;
+  const pairKey = (a, b) => (a < b ? `${a}|${b}` : `${b}|${a}`);
+
+  /** A pair that is informative: similar overall score, different strengths, not asked before. */
+  function pickPair() {
+    if (!pairwise) return null;
+    const done = new Set([...pairwise.donePairs().map(([a, b]) => pairKey(a, b)), ...sessionPairs]);
+    const pool = state.items.filter((m) => eligible(m) && m.status !== 'pass' && Number.isFinite(m.score?.value))
+      .sort((a, b) => b.score.value - a.score.value).slice(0, 30);
+    const cands = [];
+    for (let i = 0; i < pool.length; i++) {
+      for (let j = i + 1; j < pool.length; j++) {
+        const a = pool[i];
+        const b = pool[j];
+        if (done.has(pairKey(a.id, b.id))) continue;
+        const eb = Object.fromEntries(pairwise.components(b).map((e) => [e.key, e.value]));
+        let diff = 0;
+        let W = 0;
+        for (const e of pairwise.components(a)) {
+          if (e.value === null || eb[e.key] === null || eb[e.key] === undefined) continue;
+          diff += e.weight * Math.abs(e.value - eb[e.key]);
+          W += e.weight;
+        }
+        if (W) cands.push([diff / W / 100 - Math.abs(a.score.value - b.score.value) / 50, a.id, b.id]);
+      }
+    }
+    cands.sort((x, y) => y[0] - x[0]);
+    const top = cands.slice(0, 12);
+    if (!top.length) return null;
+    const [, a, b] = top[Math.floor(Math.random() * top.length)];
+    sessionPairs.add(pairKey(a, b));
+    return Math.random() < 0.5 ? { type: 'ab', a, b } : { type: 'ab', a: b, b: a };
+  }
+
+  // The deck follows the view you are in (and its filters): unrated records, best first.
+  function build() {
+    const fresh = core.rows().filter((m) => eligible(m) && !m.status).sort((a, b) => (b.score?.value ?? 0) - (a.score?.value ?? 0));
+    const q = [];
+    fresh.forEach((m, i) => {
+      q.push({ type: 'one', id: m.id });
+      if (i % 5 === 4) { const p = pickPair(); if (p) q.push(p); }
+    });
+    return q;
+  }
+
+  const remaining = () => (queue ?? (queue = build())).filter((it) => it.type === 'one' && byId(it.id) && !byId(it.id).status).length;
+
+  function item(it, cls) {
+    if (it.type === 'ab') {
+      const opt = (id, side) => {
+        const m = byId(id);
+        return `<button class="ab-opt" data-pick="${side}">${adapter.photo(m, { eager: true, className: 'ab-photo' })}
+          <span class="ab-body"><span class="ab-head"><span class="card-price">${esc(m.shortPrice ?? '')}</span><span class="score-number">${m.score?.value ?? '—'}<small>/100</small></span></span>
+          <span class="ab-title">${esc(m.title)}</span><span class="facts">${esc(m.facts ?? '')}</span>${core.pointsList(m, 2)}</span></button>`;
+      };
+      return `<article class="ab-card ${cls}"><h2>This or that?</h2><div class="ab-opts">${opt(it.a, 'a')}${opt(it.b, 'b')}</div></article>`;
+    }
+    const m = byId(it.id);
+    return `<article class="swipe-card ${cls}" data-id="${esc(m.id)}">
+      ${adapter.photo(m, { eager: true, className: 'swipe-photo' })}
+      <div class="stamp s-save">Save</div><div class="stamp s-pass">Pass</div><div class="stamp s-watch">Watch</div>
+      <div class="swipe-info">
+        <div class="swipe-head"><span class="card-price">${esc(m.shortPrice ?? '')}</span><span class="score-number">${m.score?.value ?? '—'}<small>/100</small></span></div>
+        <div class="swipe-title">${esc(m.title)}</div>
+        <div class="facts">${esc(m.facts ?? '')}</div>
+        ${core.pointsList(m)}
+        ${m.badge ? `<span class="deal">${esc(m.badge)}</span>` : ''}
+      </div>
+    </article>`;
+  }
+
+  function render() {
+    queue ??= build();
+    queue = queue.filter((it) => (it.type === 'ab' ? byId(it.a) && byId(it.b) : byId(it.id) && !byId(it.id).status));
+    const [top, next] = queue;
+    const undoBtn = `<button data-swipe="undo" class="round small" aria-label="Undo" ${undoStack.length ? '' : 'disabled'}>↶</button>`;
+    const meta = `<div class="deck-meta"><span>${remaining()} to rate${pairwise ? ` · ${pairwise.count()} this-or-that picks` : ''}</span>${pairwise ? '<button data-more-ab class="text-button">More this-or-that</button>' : ''}</div>`;
+    const el = $('#deck');
+    if (!top) {
+      el.innerHTML = `<div class="deck-empty"><h2>You're caught up</h2><p>Every ${esc(adapter.noun[0])} in reach has a call.${pairwise ? ' This-or-that picks still sharpen the ranking.' : ''}</p>
+        <div class="row">${undoBtn}${pairwise ? '<button data-more-ab class="primary">Play this-or-that</button>' : ''}<button data-layout="grid" class="subtle">Browse all</button></div></div>`;
+      return;
+    }
+    el.innerHTML = `${meta}<div class="deck-stack">${next ? item(next, 'behind') : ''}${item(top, 'top')}</div>
+      ${top.type === 'one'
+    ? `<div class="deck-actions">${undoBtn}<button data-swipe="pass" class="round" aria-label="Pass">✕</button><button data-swipe="watch" class="round" aria-label="Watch">★</button><button data-swipe="save" class="round save" aria-label="Save">♥</button><button data-swipe="info" class="round small" aria-label="Details">i</button></div>`
+    : `<div class="deck-actions ab">${undoBtn}<button data-pick="tie" class="subtle">Both good</button><button data-pick="neither" class="subtle">Neither</button><button data-pick="skip" class="text-button">Skip</button></div>`}`;
+    adapter.hydrate?.(el);
+    if (top.type === 'one') attach($('#deck .swipe-card.top'));
+    const total = $('#listing-total');
+    if (total && document.body.dataset.mode === 'swipe') total.textContent = `${remaining()} to rate`;
+  }
+
+  function dirFor(dx, dy, scale = 1) {
+    const t = 100 * scale;
+    if (dy < -t && Math.abs(dy) > Math.abs(dx)) return 'watch';
+    if (dx > t) return 'save';
+    if (dx < -t) return 'pass';
+    return null;
+  }
+
+  function attach(card) {
+    if (!card) return;
+    let sx = 0; let sy = 0; let dx = 0; let dy = 0; let dragging = false; let moved = false; let pid = null;
+    const stamps = { save: $('.s-save', card), pass: $('.s-pass', card), watch: $('.s-watch', card) };
+    const reset = () => { card.style.transform = ''; for (const s of Object.values(stamps)) s.style.opacity = 0; };
+    // One pointer per gesture: a second finger neither restarts nor ends the drag.
+    card.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0 || dragging || !e.isPrimary) return;
+      dragging = true; moved = false; pid = e.pointerId; sx = e.clientX; sy = e.clientY; dx = 0; dy = 0;
+      card.setPointerCapture(e.pointerId);
+      card.classList.add('dragging');
+    });
+    card.addEventListener('pointermove', (e) => {
+      if (!dragging || e.pointerId !== pid) return;
+      dx = e.clientX - sx; dy = e.clientY - sy;
+      if (Math.abs(dx) + Math.abs(dy) > 6) moved = true;
+      card.style.transform = `translate(${dx}px, ${dy}px) rotate(${dx / 18}deg)`;
+      const d = dirFor(dx, dy, 0.3);
+      for (const [k, s] of Object.entries(stamps)) s.style.opacity = k === d ? Math.min(1, Math.max(Math.abs(dx), -dy) / 110) : 0;
+    });
+    card.addEventListener('pointerup', (e) => {
+      if (!dragging || e.pointerId !== pid) return;
+      dragging = false;
+      card.classList.remove('dragging');
+      const d = dirFor(dx, dy);
+      if (d) return fly(card, d, dx, dy);
+      reset();
+      if (!moved) core.detail(card.dataset.id);
+    });
+    card.addEventListener('pointercancel', (e) => { if (e.pointerId !== pid) return; dragging = false; card.classList.remove('dragging'); reset(); });
+  }
+
+  function fly(card, d, dx = 0, dy = 0) {
+    if (card.classList.contains('fly')) return;
+    card.classList.add('fly');
+    const s = $(`.s-${d}`, card);
+    if (s) s.style.opacity = 1;
+    const w = innerWidth * 1.4;
+    card.style.transform = d === 'watch' ? `translate(${dx}px, ${-innerHeight}px)` : `translate(${d === 'save' ? w : -w}px, ${dy}px) rotate(${d === 'save' ? 24 : -24}deg)`;
+    setTimeout(() => commit(card.dataset.id, d), 200);
+  }
+
+  // Each swipe is an operation with its own id and write promise. A failed write rolls back
+  // only that operation; Undo waits for the write before reversing it, and keeps the entry
+  // if the reversal itself fails.
+  function commit(id, decision) {
+    const m = byId(id);
+    const prev = { status: m.status ?? null, reasons: m.reasons ?? [], note: m.note ?? '' };
+    const op = { opId: ++opSeq, id, prev, decision };
+    undoStack.push(op);
+    if (undoStack.length > 30) undoStack.shift();
+    queue = queue.filter((it) => !(it.type === 'one' && it.id === id));
+    m.status = decision;
+    m.reasons = [];
+    m.opId = op.opId;
+    render();
+    showWhy({ kind: 'decision', id, decision, opId: op.opId });
+    op.write = adapter.decide(m, decision, { note: '', reasons: [], keepNote: prev.note }).catch((err) => {
+      toast(err.message);
+      const k = undoStack.indexOf(op);
+      if (k >= 0) undoStack.splice(k, 1);
+      if (why?.opId === op.opId) { clearTimeout(why.timer); why = null; $('#why').hidden = true; }
+      if (byId(id)?.opId === op.opId) { // roll back only if nothing newer touched it
+        Object.assign(byId(id), { status: prev.status, reasons: prev.reasons });
+        queue.unshift({ type: 'one', id });
+      }
+      render();
+      throw err;
+    });
+    op.write.catch(() => {});
+  }
+
+  async function undo() {
+    await flushWhy();
+    const op = undoStack.at(-1);
+    if (!op) return;
+    try { await op.write; } catch { return render(); }
+    if (undoStack.at(-1) !== op) return render();
+    const m = byId(op.id);
+    await adapter.decide(m, op.prev.status, { note: '', reasons: op.prev.reasons, keepNote: op.prev.note });
+    undoStack.pop();
+    Object.assign(m, { status: op.prev.status, reasons: op.prev.reasons, opId: null });
+    queue = [{ type: 'one', id: op.id }, ...queue.filter((it) => !(it.type === 'one' && it.id === op.id))];
+    render();
+  }
+
+  // This-or-that votes are saved the moment you pick, with a client id; optional tags update
+  // the same vote, so retries and tags never create a second one.
+  function pick(choice) {
+    const top = queue?.[0];
+    if (!top || top.type !== 'ab') return;
+    queue.shift();
+    if (choice === 'skip') return render();
+    flushWhy();
+    const vote = { id: newId(), a: top.a, b: top.b, winner: choice, why: [] };
+    pairwise.save(vote, true).catch((err) => toast(err.message));
+    render();
+    if (choice === 'a' || choice === 'b') showWhy({ kind: 'ab', vote });
+  }
+
+  function showWhy(ctx) {
+    flushWhy();
+    const reasons = adapter.reasons; // labels can arrive with the data, so read them now
+    const opts = ctx.kind === 'decision'
+      ? (reasons ? (reasons[ctx.decision === 'pass' ? 'pass' : 'keep'] ?? []).filter((k) => reasons.labels[k]).map((k) => [k, reasons.labels[k]]) : [])
+      : Object.entries(pairwise?.tags ?? {});
+    if (!opts.length) return;
+    why = { ...ctx, chosen: new Set() };
+    $('#why').innerHTML = `<span class="why-q">${ctx.kind === 'decision' ? 'Why?' : 'What decided it?'}</span>${opts.map(([k, v]) => `<button data-why="${esc(k)}">${esc(v)}</button>`).join('')}`;
+    $('#why').hidden = false;
+    arm();
+  }
+  function arm() { clearTimeout(why.timer); why.timer = setTimeout(() => flushWhy(), 6000); }
+  function hideWhy() { flushWhy(); }
+
+  // direct: on page hide, send now (keepalive) rather than behind queued writes.
+  async function flushWhy(direct = false) {
+    if (!why) return;
+    const w = why;
+    why = null;
+    clearTimeout(w.timer);
+    $('#why').hidden = true;
+    if (!w.chosen.size) return;
+    try {
+      if (w.kind === 'ab') return await pairwise.save({ ...w.vote, why: [...w.chosen] }, false, direct);
+      const m = byId(w.id);
+      if (m?.opId !== w.opId) return; // a newer action replaced this decision
+      const chosen = [...w.chosen];
+      await adapter.decide(m, w.decision, { note: '', reasons: chosen, keepNote: m.note ?? '', direct });
+      m.reasons = chosen;
+    } catch (err) { toast(err.message); }
+  }
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flushWhy(true); });
+
+  // Keyboard on desktop: arrows swipe, Backspace undoes; 1/2 or arrows pick in this-or-that.
+  document.addEventListener('keydown', (e) => {
+    if (document.body.dataset.mode !== 'swipe' || document.querySelector('dialog[open]') || /INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) return;
+    if (e.key === 'Backspace') { e.preventDefault(); undo().catch((err) => toast(err.message)); return; }
+    const top = queue?.[0];
+    if (!top) return;
+    if (top.type === 'ab') {
+      const k = { ArrowLeft: 'a', 1: 'a', ArrowRight: 'b', 2: 'b' }[e.key];
+      if (k) { e.preventDefault(); pick(k); }
+      return;
+    }
+    const d = { ArrowRight: 'save', ArrowLeft: 'pass', ArrowUp: 'watch' }[e.key];
+    if (d) { e.preventDefault(); const c = $('#deck .swipe-card.top'); if (c) fly(c, d); }
+  });
+
+  function handleClick(el) {
+    if (el.dataset.swipe) {
+      if (el.dataset.swipe === 'undo') { undo().catch((err) => toast(err.message)); return true; }
+      const c = $('#deck .swipe-card.top');
+      if (c) { if (el.dataset.swipe === 'info') core.detail(c.dataset.id); else fly(c, el.dataset.swipe); }
+      return true;
+    }
+    if (el.dataset.pick) { pick(el.dataset.pick); return true; }
+    if (el.dataset.why && why) {
+      const k = el.dataset.why;
+      if (why.chosen.has(k)) why.chosen.delete(k);
+      else if (why.chosen.size >= MAX_WHY) { arm(); toast(`Up to ${MAX_WHY} reasons`); return true; }
+      else why.chosen.add(k);
+      el.classList.toggle('on', why.chosen.has(k));
+      arm();
+      return true;
+    }
+    if (el.hasAttribute('data-more-ab')) {
+      const more = [];
+      for (let i = 0; i < 8; i++) { const p = pickPair(); if (!p) break; more.push(p); }
+      if (!more.length) { toast('No new pairs to compare right now'); return true; }
+      queue = [...more, ...(queue ?? [])];
+      render();
+      return true;
+    }
+    return false;
+  }
+
+  const reset = () => { queue = null; };
+  return { render, remaining, hideWhy, handleClick, reset };
+}
