@@ -5,7 +5,7 @@ import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { LocalStore } from '../src/lib/fieldnotes/storage.mjs';
-import { decryptHouses, validSyncSignature, validateDecision, saveDecision, addCrawlRequest, saveProfileEdits, liveState } from '../src/lib/fieldnotes/houses/runtime.mjs';
+import { decryptHouses, syncSignatureNonce, consumeSyncNonce, validateDecision, saveDecision, addCrawlRequest, saveProfileEdits, liveState, HouseWriteError, MAX_PENDING_REQUESTS } from '../src/lib/fieldnotes/houses/runtime.mjs';
 
 const master = randomBytes(32);
 const reasons = ['too-far', 'views'];
@@ -17,9 +17,12 @@ function encrypt(value, info = 'houses-catalog-v1') {
   const ciphertext = Buffer.concat([c.update(JSON.stringify(value)), c.final()]);
   return { version: 1, iv: iv.toString('base64url'), tag: c.getAuthTag().toString('base64url'), ciphertext: ciphertext.toString('base64url') };
 }
-const signed = (ts) => {
-  const key = createHmac('sha256', master).update('fieldnotes/houses/sync-key/v1').digest();
-  return new Request('https://x/fieldnotes/houses/api/listings', { headers: { 'x-house-sync': `v1.${ts}.${createHmac('sha256', key).update(`houses/sync/v1:${ts}`).digest('base64url')}` } });
+const URL_ = 'https://www.kasptrax.com/fieldnotes/houses/api/listings';
+const signed = (ts, { nonce = 'n'.repeat(24), url = URL_, method = 'GET', key = master } = {}) => {
+  const k = createHmac('sha256', key).update('fieldnotes/houses/sync-key/v1').digest();
+  const u = new URL(url);
+  const mac = createHmac('sha256', k).update(`houses/sync/v2:${method}:${u.host}:${u.pathname}:${ts}:${nonce}`).digest('base64url');
+  return new Request(URL_, { method: 'GET', headers: { 'x-house-sync': `v2.${ts}.${nonce}.${mac}` } });
 };
 
 test('houses catalog uses its own encryption context', () => {
@@ -27,12 +30,19 @@ test('houses catalog uses its own encryption context', () => {
   assert.throws(() => decryptHouses(encrypt({ a: 1 }, 'catalog-v1'), master));
 });
 
-test('sync signature must be fresh and keyed to the master secret', () => {
+test('sync signature must be fresh, bound to host and path, keyed to the master secret, and single-use', async () => {
   const now = Date.now();
-  assert.equal(validSyncSignature(signed(Math.floor(now / 1000)), master, now), true);
-  assert.equal(validSyncSignature(signed(Math.floor(now / 1000) - 900), master, now), false);
-  assert.equal(validSyncSignature(signed(Math.floor(now / 1000)), randomBytes(32), now), false);
-  assert.equal(validSyncSignature(new Request('https://x'), master, now), false);
+  const ts = Math.floor(now / 1000);
+  assert.equal(syncSignatureNonce(signed(ts), master, now), 'n'.repeat(24));
+  assert.equal(syncSignatureNonce(signed(ts - 900), master, now), null);
+  assert.equal(syncSignatureNonce(signed(ts, { key: randomBytes(32) }), master, now), null);
+  assert.equal(syncSignatureNonce(signed(ts, { url: 'https://evil.example/fieldnotes/houses/api/listings' }), master, now), null);
+  assert.equal(syncSignatureNonce(signed(ts, { url: 'https://www.kasptrax.com/fieldnotes/houses/api/decision' }), master, now), null);
+  assert.equal(syncSignatureNonce(signed(ts, { method: 'POST' }), master, now), null);
+  assert.equal(syncSignatureNonce(new Request('https://x'), master, now), null);
+  const store = new LocalStore(mkdtempSync(join(tmpdir(), 'houses-nonce-')));
+  assert.equal(await consumeSyncNonce(store, 'n'.repeat(24)), true);
+  assert.equal(await consumeSyncNonce(store, 'n'.repeat(24)), false);
 });
 
 test('decision validation rejects unknown ids, decisions and reasons', () => {
@@ -56,4 +66,35 @@ test('decisions, crawl requests and preference edits persist with history', asyn
   assert.equal(live.requests[0].zips[0], '84117');
   assert.equal(live.profileEdits.weights.drive, 30);
   assert.equal(live.decisions['redfin:2'], undefined);
+});
+
+test('history is never trimmed, processed crawl requests are pruned and the pending queue is bounded', async () => {
+  const store = new LocalStore(mkdtempSync(join(tmpdir(), 'houses-')));
+  for (let i = 0; i < 60; i++) await saveDecision(store, { id: 'redfin:9', decision: i % 2 ? 'save' : 'pass', reasons: [], note: `n${i}` });
+  const live = await liveState(store, ['redfin:9']);
+  assert.equal(live.decisions['redfin:9'].events.length, 60);
+  assert.equal(live.decisions['redfin:9'].events[0].note, 'n0');
+  assert.deepEqual(live.decisions['redfin:9'].events.map((e) => e.rev), Array.from({ length: 60 }, (_, i) => i + 1));
+  const first = await addCrawlRequest(store, { note: 'a', zips: [] });
+  for (let i = 1; i < MAX_PENDING_REQUESTS; i++) await addCrawlRequest(store, { note: `r${i}`, zips: [] });
+  await assert.rejects(addCrawlRequest(store, { note: 'over', zips: [] }), HouseWriteError);
+  await addCrawlRequest(store, { note: 'after-sync', zips: [] }, [first.id]);
+  const { requests } = await liveState(store, []);
+  assert.equal(requests.length, MAX_PENDING_REQUESTS);
+  assert.ok(!requests.some((r) => r.id === first.id));
+});
+
+test('preference edits merge per field and reject a stale tab', async () => {
+  const store = new LocalStore(mkdtempSync(join(tmpdir(), 'houses-')));
+  await saveProfileEdits(store, { weights: { drive: 30 }, base: { weights: { drive: 25 } } });
+  await saveProfileEdits(store, { gates: { minBeds: { value: 4, mode: 'hard' } }, base: { gates: { minBeds: { value: 3, mode: 'hard' } } } });
+  let { profileEdits } = await liveState(store, []);
+  assert.equal(profileEdits.weights.drive, 30);
+  assert.equal(profileEdits.gates.minBeds.value, 4);
+  // A tab that loaded drive=25 before the first save is stale.
+  await assert.rejects(saveProfileEdits(store, { weights: { drive: 10 }, base: { weights: { drive: 25 } } }), HouseWriteError);
+  await saveProfileEdits(store, { weights: { drive: 10 }, base: { weights: { drive: 30 } } });
+  ({ profileEdits } = await liveState(store, []));
+  assert.equal(profileEdits.weights.drive, 10);
+  assert.equal(profileEdits.gates.minBeds.value, 4);
 });

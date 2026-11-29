@@ -11,9 +11,10 @@ export async function GET(request: Request) {
   } catch { return new Response('Unavailable', { status: 503 }); }
   let target: URL;
   try { target = new URL(new URL(request.url).searchParams.get('u') ?? ''); } catch { return new Response('Bad request', { status: 400 }); }
-  if (target.protocol !== 'https:' || !/(^|\.)cdn-redfin\.com$/.test(target.hostname)) return new Response('Forbidden', { status: 403 });
-  const upstream = await fetch(target.href, { headers: { 'User-Agent': 'Mozilla/5.0 kasptrax-fieldnotes' }, signal: AbortSignal.timeout(10000) });
-  if (!upstream.ok || !upstream.body) return new Response('Image unavailable', { status: 502 });
+  if (target.protocol !== 'https:' || target.port !== '' || target.username || target.password || !/(^|\.)cdn-redfin\.com$/.test(target.hostname)) return new Response('Forbidden', { status: 403 });
+  // Never follow redirects: the allowlist applies to the host actually contacted.
+  const upstream = await fetch(target.href, { redirect: 'manual', headers: { 'User-Agent': 'Mozilla/5.0 kasptrax-fieldnotes' }, signal: AbortSignal.timeout(10000) });
+  if (upstream.status !== 200 || !upstream.body) return new Response('Image unavailable', { status: 502 });
   const type = upstream.headers.get('content-type') ?? '';
   if (!/^image\/(jpeg|png|webp)$/.test(type)) return new Response('Image unavailable', { status: 502 });
   return new Response(upstream.body, { headers: { 'Content-Type': type, 'Cache-Control': 'private, max-age=604800', 'X-Content-Type-Options': 'nosniff' } });

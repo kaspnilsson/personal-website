@@ -2,7 +2,7 @@ import { cookieValue, validSession, validWrite } from '@/lib/fieldnotes/auth.mjs
 import { boundedBody, json } from '@/lib/fieldnotes/http.mjs';
 import { sharedAuthentication as authentication } from '@/lib/fieldnotes/shared-auth.mjs';
 import { houseSnapshot } from '@/lib/fieldnotes/houses/server';
-import { saveProfileEdits } from '@/lib/fieldnotes/houses/runtime.mjs';
+import { HouseWriteError, saveProfileEdits } from '@/lib/fieldnotes/houses/runtime.mjs';
 
 export const runtime = 'nodejs';
 export async function POST(request: Request) {
@@ -21,10 +21,16 @@ export async function POST(request: Request) {
     for (const [k, v] of Object.entries(body?.gates ?? {}) as Array<[string, { value?: unknown; mode?: unknown }]>) {
       if (k in (profile.gates ?? {}) && typeof v?.value === 'number' && Number.isFinite(v.value) && (v.mode === 'hard' || v.mode === 'soft')) gates[k] = { value: v.value, mode: v.mode };
     }
-    const saved = await saveProfileEdits(store, { weights, gates });
+    // The values the page loaded for each changed field, used to reject stale tabs.
+    const base = { weights: {} as Record<string, unknown>, gates: {} as Record<string, unknown> };
+    for (const k of Object.keys(weights)) base.weights[k] = body?.base?.weights?.[k];
+    for (const k of Object.keys(gates)) base.gates[k] = body?.base?.gates?.[k];
+    if (!Object.keys(weights).length && !Object.keys(gates).length) return json({ ok: true });
+    const saved = await saveProfileEdits(store, { weights, gates, base });
     if (!saved) return json({ error: 'Could not save preferences. Try again.' }, 409);
     return json({ ok: true });
-  } catch {
+  } catch (error) {
+    if (error instanceof HouseWriteError) return json({ error: 'Preferences changed on another device. Reload and try again.' }, 409);
     return json({ error: 'Could not save preferences. Try again.' }, 503);
   }
 }

@@ -2,7 +2,7 @@ import { cookieValue, validSession, validWrite } from '@/lib/fieldnotes/auth.mjs
 import { boundedBody, json } from '@/lib/fieldnotes/http.mjs';
 import { sharedAuthentication as authentication } from '@/lib/fieldnotes/shared-auth.mjs';
 import { houseSnapshot } from '@/lib/fieldnotes/houses/server';
-import { saveDecision, validateDecision } from '@/lib/fieldnotes/houses/runtime.mjs';
+import { HouseWriteError, saveDecision, validateDecision } from '@/lib/fieldnotes/houses/runtime.mjs';
 
 export const runtime = 'nodejs';
 export async function POST(request: Request) {
@@ -20,7 +20,8 @@ export async function POST(request: Request) {
     const saved = await saveDecision(store, input);
     if (!saved) return json({ error: 'Another device updated this house. Try again.' }, 409);
     return json({ ok: true, state: saved.state });
-  } catch {
+  } catch (error) {
+    if (error instanceof HouseWriteError) return json({ error: 'This house has too much unsynced history. Wait for the daily sync.' }, 409);
     return json({ error: 'Your decision could not be saved. Try again.' }, 503);
   }
 }
