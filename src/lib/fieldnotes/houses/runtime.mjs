@@ -1,0 +1,128 @@
+// Private house-hunt shortlist mounted under /fieldnotes/houses. It shares the
+// Fieldnotes password session (cookie path /fieldnotes) and the same server-held
+// master key, but uses its own encryption context and Redis keys.
+import { createDecipheriv, createHmac, hkdfSync } from 'node:crypto';
+import { sameSecret } from '../auth.mjs';
+
+export const PREFIX = 'househunt:v1';
+export const decisionKey = (id) => `${PREFIX}:decision:${id}`;
+export const requestsKey = `${PREFIX}:requests`;
+export const profileKey = `${PREFIX}:profile`;
+const DECISIONS = new Set(['save', 'watch', 'pass', 'clear']);
+
+export function decryptHouses(envelope, master) {
+  if (envelope?.version !== 1) throw new Error('Unsupported private catalog.');
+  const key = Buffer.from(hkdfSync('sha256', master, Buffer.from('fieldnotes'), Buffer.from('houses-catalog-v1'), 32));
+  const decipher = createDecipheriv('aes-256-gcm', key, Buffer.from(envelope.iv, 'base64url'));
+  decipher.setAuthTag(Buffer.from(envelope.tag, 'base64url'));
+  return JSON.parse(Buffer.concat([decipher.update(Buffer.from(envelope.ciphertext, 'base64url')), decipher.final()]).toString('utf8'));
+}
+
+/**
+ * Machine sync from Kasper's PC. The header signs the method, host, path, a fresh
+ * timestamp and a random nonce with a key derived from the master secret. Returns the
+ * nonce when the signature is valid; the caller must consume it once (consumeSyncNonce).
+ */
+export function syncSignatureNonce(request, master, now = Date.now()) {
+  const header = request.headers.get('x-house-sync') ?? '';
+  const match = /^v2\.(\d{10})\.([A-Za-z0-9_-]{22,64})\.([A-Za-z0-9_-]{43})$/.exec(header);
+  if (!match || Math.abs(now / 1000 - Number(match[1])) > 300) return null;
+  const url = new URL(request.url);
+  const host = request.headers.get('host') ?? url.host;
+  const key = createHmac('sha256', master).update('fieldnotes/houses/sync-key/v1').digest();
+  const expected = createHmac('sha256', key).update(`houses/sync/v2:${request.method}:${host}:${url.pathname}:${match[1]}:${match[2]}`).digest('base64url');
+  return sameSecret(match[3], expected) ? match[2] : null;
+}
+
+/** One use per nonce: set-if-absent with an expiry longer than the timestamp window. */
+export function consumeSyncNonce(store, nonce) {
+  return store.compareAndSwap(`${PREFIX}:sync-nonce:${nonce}`, null, '1', 900);
+}
+
+export function validateDecision(value, reasonIds) {
+  const { id, decision, reasons = [], note = '', keepNote = '' } = value ?? {};
+  if (typeof id !== 'string' || !/^redfin:\d{1,12}$/.test(id)) return null;
+  if (!DECISIONS.has(decision)) return null;
+  if (!Array.isArray(reasons) || reasons.length > 16 || !reasons.every((r) => typeof r === 'string' && reasonIds.includes(r))) return null;
+  if (typeof note !== 'string' || note.length > 2000) return null;
+  if (typeof keepNote !== 'string' || keepNote.length > 2000) return null;
+  return { id, decision, reasons, note: note.trim(), keepNote: keepNote.trim() };
+}
+
+async function update(store, key, fallback, mutate) {
+  for (let attempt = 0; attempt < 8; attempt++) {
+    const raw = await store.get(key);
+    const previous = raw ? JSON.parse(raw) : fallback;
+    const next = mutate(structuredClone(previous));
+    next.revision = (previous.revision ?? 0) + 1;
+    if (await store.compareAndSwap(key, raw, JSON.stringify(next))) return next;
+  }
+  return null;
+}
+
+export const MAX_EVENTS_PER_HOUSE = 500;
+export const MAX_PENDING_REQUESTS = 100;
+export class HouseWriteError extends Error {
+  constructor(code) { super(code); this.code = code; }
+}
+
+// Timestamps are taken inside the compare-and-swap and never go backwards within a
+// record, even on a worker with a slower clock. Event order is the commit order (`rev`).
+const later = (a, b) => (a && a >= b ? new Date(Date.parse(a) + 1).toISOString() : b);
+export function saveDecision(store, input) {
+  return update(store, decisionKey(input.id), { revision: 0, state: null, events: [] }, (rec) => {
+    const events = rec.events ?? [];
+    const at = later(events.at(-1)?.at, new Date().toISOString());
+    // Never drop history: the PC may not have synced it yet.
+    if (events.length >= MAX_EVENTS_PER_HOUSE) throw new HouseWriteError('history-full');
+    const event = { eventId: crypto.randomUUID(), id: input.id, decision: input.decision, reasons: input.reasons, note: input.note, at, rev: (rec.revision ?? 0) + 1, via: 'hosted' };
+    rec.events = [...events, event];
+    // keepNote: the note the page showed for this house (it may come from the snapshot,
+    // newer than this record). The event itself carries only newly typed text.
+    rec.state = input.decision === 'clear' ? null : { decision: input.decision, reasons: input.reasons, note: input.note || input.keepNote || rec.state?.note || '', at };
+    return rec;
+  });
+}
+
+/** Requests the PC has already processed (listed in the snapshot) are pruned; pending ones never are. */
+export function addCrawlRequest(store, { note, zips }, doneIds = []) {
+  const done = new Set(doneIds);
+  const request = { id: crypto.randomUUID(), createdAt: new Date().toISOString(), status: 'pending', note, zips, listingIds: [], via: 'hosted' };
+  return update(store, requestsKey, { revision: 0, requests: [] }, (rec) => {
+    const open = (rec.requests ?? []).filter((r) => !done.has(r.id));
+    if (open.length >= MAX_PENDING_REQUESTS) throw new HouseWriteError('queue-full');
+    rec.requests = [...open, request];
+    return rec;
+  }).then((r) => (r ? request : null));
+}
+
+/**
+ * Field-level preference edits, last write wins per field. Each stored field keeps its own
+ * timestamp so the page and the PC can compare it with the snapshot's field timestamp.
+ */
+export function saveProfileEdits(store, { weights = {}, gates = {} }) {
+  return update(store, profileKey, { revision: 0, weights: {}, gates: {} }, (rec) => {
+    const at = new Date().toISOString();
+    for (const [k, value] of Object.entries(weights)) rec.weights = { ...rec.weights, [k]: { value, at } };
+    for (const [k, g] of Object.entries(gates)) rec.gates = { ...rec.gates, [k]: { value: g.value, mode: g.mode, at } };
+    rec.at = at;
+    return rec;
+  });
+}
+
+/** Browser view of a decision record: current state and ordering facts, not the full history. */
+export function decisionSummary(rec, since) {
+  const events = rec.events ?? [];
+  return { state: rec.state ?? null, lastAt: events.at(-1)?.at ?? null, rev: rec.revision ?? 0, unsyncedNotes: events.filter((e) => e.note && e.at > since).length };
+}
+
+export async function liveState(store, ids) {
+  const [rawDecisions, rawRequests, rawProfile] = await Promise.all([
+    store.getMany(ids.map(decisionKey)),
+    store.get(requestsKey),
+    store.get(profileKey),
+  ]);
+  const decisions = {};
+  rawDecisions.forEach((raw, i) => { if (raw) decisions[ids[i]] = JSON.parse(raw); });
+  return { decisions, requests: rawRequests ? JSON.parse(rawRequests).requests ?? [] : [], profileEdits: rawProfile ? JSON.parse(rawProfile) : null };
+}
