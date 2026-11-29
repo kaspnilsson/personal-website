@@ -113,19 +113,26 @@ test('decision times never go backwards, quick actions keep the shown note, brow
   assert.equal(sum.lastAt, rec.events[1].at);
 });
 
-test('A/B picks validate, append with increasing times, and drop entries the PC has synced', async () => {
+test('A/B picks validate, upsert by client id, and drop entries the PC has synced', async () => {
   const ids = new Set(['redfin:1', 'redfin:2', 'redfin:3']);
   const comps = ['drive', 'size'];
-  assert.ok(validateComparison({ a: 'redfin:1', b: 'redfin:2', winner: 'a', why: ['drive'] }, ids, comps));
-  assert.equal(validateComparison({ a: 'redfin:1', b: 'redfin:1', winner: 'a' }, ids, comps), null);
-  assert.equal(validateComparison({ a: 'redfin:1', b: 'redfin:9', winner: 'a' }, ids, comps), null);
-  assert.equal(validateComparison({ a: 'redfin:1', b: 'redfin:2', winner: 'both' }, ids, comps), null);
-  assert.equal(validateComparison({ a: 'redfin:1', b: 'redfin:2', winner: 'a', why: ['made-up'] }, ids, comps), null);
+  const uid = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+  assert.ok(validateComparison({ id: uid(1), a: 'redfin:1', b: 'redfin:2', winner: 'a', why: ['drive'] }, ids, comps));
+  assert.equal(validateComparison({ id: uid(1), a: 'redfin:1', b: 'redfin:2', winner: 'a', why: ['drive', 'drive'] }, ids, comps), null);
+  assert.equal(validateComparison({ a: 'redfin:1', b: 'redfin:2', winner: 'a' }, ids, comps), null);
+  assert.equal(validateComparison({ id: uid(1), a: 'redfin:1', b: 'redfin:1', winner: 'a' }, ids, comps), null);
+  assert.equal(validateComparison({ id: uid(1), a: 'redfin:1', b: 'redfin:9', winner: 'a' }, ids, comps), null);
+  assert.equal(validateComparison({ id: uid(1), a: 'redfin:1', b: 'redfin:2', winner: 'both' }, ids, comps), null);
+  assert.equal(validateComparison({ id: uid(1), a: 'redfin:1', b: 'redfin:2', winner: 'a', why: ['made-up'] }, ids, comps), null);
   const store = new LocalStore(mkdtempSync(join(tmpdir(), 'houses-')));
-  const first = await addComparison(store, { a: 'redfin:1', b: 'redfin:2', winner: 'a', why: [] });
-  const second = await addComparison(store, { a: 'redfin:2', b: 'redfin:3', winner: 'tie', why: [] });
+  const first = await addComparison(store, { id: uid(1), a: 'redfin:1', b: 'redfin:2', winner: 'a', why: [] });
+  const retry = await addComparison(store, { id: uid(1), a: 'redfin:1', b: 'redfin:2', winner: 'a', why: ['size'] });
+  assert.equal(retry.id, first.id);
+  const second = await addComparison(store, { id: uid(2), a: 'redfin:2', b: 'redfin:3', winner: 'tie', why: [] });
   assert.ok(second.at > first.at);
-  await addComparison(store, { a: 'redfin:1', b: 'redfin:3', winner: 'b', why: [] }, first.at);
-  const { comparisons } = await liveState(store, []);
+  let { comparisons } = await liveState(store, []);
+  assert.deepEqual(comparisons.map((c) => [c.winner, c.why]), [['a', ['size']], ['tie', []]]);
+  await addComparison(store, { id: uid(3), a: 'redfin:1', b: 'redfin:3', winner: 'b', why: [] }, first.at);
+  ({ comparisons } = await liveState(store, []));
   assert.deepEqual(comparisons.map((c) => c.winner), ['tie', 'b']);
 });

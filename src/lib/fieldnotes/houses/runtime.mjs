@@ -121,11 +121,12 @@ export function decisionSummary(rec, since) {
 
 /** A/B pick: two distinct known listings, a winner, and up to four component tags. */
 export function validateComparison(value, listingIds, componentKeys) {
-  const { a, b, winner, why = [] } = value ?? {};
-  const ok = (id) => typeof id === 'string' && /^redfin:\d{1,12}$/.test(id) && listingIds.has(id);
+  const { id, a, b, winner, why = [] } = value ?? {};
+  const ok = (x) => typeof x === 'string' && /^redfin:\d{1,12}$/.test(x) && listingIds.has(x);
+  if (typeof id !== 'string' || !/^[0-9a-f-]{36}$/i.test(id)) return null;
   if (!ok(a) || !ok(b) || a === b || !WINNERS.has(winner)) return null;
-  if (!Array.isArray(why) || why.length > 4 || !why.every((k) => typeof k === 'string' && componentKeys.includes(k))) return null;
-  return { a, b, winner, why };
+  if (!Array.isArray(why) || why.length > 4 || new Set(why).size !== why.length || !why.every((k) => typeof k === 'string' && componentKeys.includes(k))) return null;
+  return { id, a, b, winner, why };
 }
 
 /**
@@ -136,14 +137,24 @@ export function validateComparison(value, listingIds, componentKeys) {
  * @param {string | null} [syncedThrough]
  */
 export function addComparison(store, input, syncedThrough = null) {
-  const comparison = { id: crypto.randomUUID(), ...input, at: '', via: 'hosted' };
+  let saved = null;
   return update(store, comparisonsKey, { revision: 0, comparisons: [] }, (rec) => {
     const open = (rec.comparisons ?? []).filter((c) => !syncedThrough || c.at > syncedThrough);
-    if (open.length >= MAX_UNSYNCED_COMPARISONS) throw new HouseWriteError('picks-full');
-    comparison.at = later(open.at(-1)?.at ?? syncedThrough, new Date().toISOString());
-    rec.comparisons = [...open, comparison];
+    const now = later(open.at(-1)?.updatedAt ?? open.at(-1)?.at ?? syncedThrough, new Date().toISOString());
+    const existing = open.find((c) => c.id === input.id);
+    if (existing) {
+      // Same vote again: a retry, or tags added after the pick. The winner never changes.
+      existing.why = input.why;
+      existing.updatedAt = now;
+      saved = existing;
+    } else {
+      if (open.length >= MAX_UNSYNCED_COMPARISONS) throw new HouseWriteError('picks-full');
+      saved = { id: input.id, a: input.a, b: input.b, winner: input.winner, why: input.why, at: later(open.at(-1)?.at ?? syncedThrough, new Date().toISOString()), updatedAt: now, via: 'hosted' };
+      open.push(saved);
+    }
+    rec.comparisons = open;
     return rec;
-  }).then((r) => (r ? comparison : null));
+  }).then((r) => (r ? saved : null));
 }
 
 export async function liveState(store, ids) {
