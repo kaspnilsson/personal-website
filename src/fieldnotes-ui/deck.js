@@ -273,7 +273,15 @@ export function initDeck(core) {
     if (!opts.length) return;
     why = { ...ctx, chosen: new Set() };
     const q = ctx.kind === 'decision' ? (ctx.decision === 'pass' ? 'Why not?' : 'What do you like?') : 'What decided it?';
-    $('#why').innerHTML = `<div class="why-head"><span class="why-q">${q}</span><button class="text-button" data-why-done>Done</button></div><div class="why-chips">${opts.map(([k, v]) => `<button data-why="${esc(k)}">${esc(v)}</button>`).join('')}</div>`;
+    const note = ctx.kind === 'decision' ? '<input class="why-note" type="text" maxlength="500" enterkeyhint="done" placeholder="Anything else? Type it here (optional)" aria-label="Note">' : '';
+    $('#why').innerHTML = `<div class="why-head"><span class="why-q">${q}</span><button class="text-button" data-why-done>Done</button></div><div class="why-chips">${opts.map(([k, v]) => `<button data-why="${esc(k)}">${esc(v)}</button>`).join('')}</div>${note}`;
+    const input = $('#why .why-note');
+    if (input) {
+      // Typing holds the sheet open; Enter or Done sends it.
+      input.addEventListener('focus', () => clearTimeout(why?.timer));
+      input.addEventListener('blur', () => { if (why) arm(); });
+      input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); flushWhy(); } });
+    }
     $('#why').classList.toggle('is-pass', ctx.kind === 'decision' && ctx.decision === 'pass');
     $('#why').hidden = false;
     arm();
@@ -289,7 +297,8 @@ export function initDeck(core) {
     why = null;
     clearTimeout(w.timer);
     $('#why').hidden = true;
-    if (!w.chosen.size) return;
+    const typed = ($('#why .why-note')?.value ?? '').trim();
+    if (!w.chosen.size && !typed) return;
     try {
       // The server keeps a vote's existing tags if an empty-tag copy arrives late.
       if (w.kind === 'ab') return await pairwise.save({ ...w.vote, why: [...w.chosen] }, false, direct);
@@ -297,10 +306,11 @@ export function initDeck(core) {
       if (m?.opId !== w.opId) return; // a newer action replaced this decision
       const chosen = [...w.chosen];
       // Sending directly (page hide) must not overtake the decision write it annotates.
-      const send = (d) => adapter.decide(m, w.decision, { note: '', reasons: chosen, keepNote: m.note ?? '', direct: d });
+      const send = (d) => adapter.decide(m, w.decision, { note: typed, reasons: chosen, keepNote: m.note ?? '', direct: d });
       if (direct && w.op && !w.op.settled) await w.op.write.then(() => send(true), () => {});
       else await send(direct);
       m.reasons = chosen;
+      if (typed) m.note = typed;
     } catch (err) { toast(err.message); }
   }
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flushWhy(true); });
