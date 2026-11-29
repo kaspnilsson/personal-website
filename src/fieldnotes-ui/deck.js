@@ -72,7 +72,7 @@ export function initDeck(core) {
       return `<article class="ab-card ${cls}"><h2>This or that?</h2><div class="ab-opts">${opt(it.a, 'a')}${opt(it.b, 'b')}</div></article>`;
     }
     const m = byId(it.id);
-    const dots = m.photoCount > 1 ? `<div class="photo-dots">${Array.from({ length: Math.min(m.photoCount, 12) }, (_, i) => `<span class="${i === 0 ? 'on' : ''}"></span>`).join('')}</div>` : '';
+    const dots = m.photoCount > 1 ? `<div class="photo-dots">${Array.from({ length: Math.min(m.photoCount, 30) }, (_, i) => `<span class="${i === 0 ? 'on' : ''}"></span>`).join('')}</div>` : '';
     return `<article class="swipe-card ${cls}" data-id="${esc(m.id)}" data-photo-index="0">
       ${adapter.photo(m, { eager: true, className: 'swipe-photo' })}${dots}
       <div class="stamp s-save">Save</div><div class="stamp s-pass">Pass</div><div class="stamp s-watch">Watch</div>
@@ -159,7 +159,7 @@ export function initDeck(core) {
   }
 
   function flipPhoto(card, m, step) {
-    const max = Math.min(m.photoCount, 12);
+    const max = Math.min(m.photoCount, 30);
     const index = Math.max(0, Math.min(max - 1, Number(card.dataset.photoIndex || 0) + step));
     if (index === Number(card.dataset.photoIndex || 0)) return;
     card.dataset.photoIndex = String(index);

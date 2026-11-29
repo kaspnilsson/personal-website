@@ -1853,7 +1853,7 @@ dialog.narrow { max-width: 620px; }
   body[data-mode="swipe"] .intro, body[data-mode="swipe"] .collection-tools { display: none; }
   .deck { padding-bottom: 12px; }
   .deck { padding-top: 12px; }
-  .deck-stack { height: calc(100dvh - 400px); min-height: 300px; }
+  .deck-stack { height: calc(100dvh - 350px); min-height: 300px; }
   .why { left: 8px; right: 8px; width: auto; margin: 0; bottom: calc(66px + env(safe-area-inset-bottom)); }
   .why-chips button { flex: 1 1 calc(50% - 6px); min-height: 44px; }
   .grid.tiles { grid-template-columns: repeat(3, 1fr); margin: 0 -18px; }
@@ -1870,7 +1870,7 @@ dialog.narrow { max-width: 620px; }
 @media (prefers-reduced-motion: reduce) { .swipe-card, .swipe-card.fly { transition: none; } }
 
 /* Swipe cards: tap the left or right edge for the previous or next photo */
-.photo-dots { position: absolute; top: 8px; left: 8px; right: 8px; z-index: 2; display: flex; gap: 4px; pointer-events: none; }
+.photo-dots { position: absolute; top: 8px; left: 8px; right: 8px; z-index: 2; display: flex; gap: 3px; pointer-events: none; }
 .photo-dots span { flex: 1; height: 3px; background: rgba(10, 10, 10, 0.55); box-shadow: 0 0 0 1px rgba(229, 229, 229, 0.25); }
 .photo-dots span.on { background: var(--ink); }
 .swipe-card .stamp { z-index: 3; }
