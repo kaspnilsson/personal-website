@@ -172,11 +172,13 @@ function hydrate(scope) {
 function hazardRows(h) {
   if (!h) return '';
   if (h.error) return '<div><dt>Hazard maps</dt><dd>Lookup failed</dd></div>';
+  const unknown = 'Lookup failed';
   const sub = h.flood?.subtype ?? '';
   const level = h.flood?.sfha ? ' (high risk)' : /0\.2/.test(sub) ? ' (moderate)' : /minimal/i.test(sub) ? ' (minimal)' : '';
-  const flood = h.flood ? `Zone ${h.flood.zone ?? '?'}${level}` : 'Not mapped';
-  const fire = h.wildfire === 'inside' ? 'Inside high-risk zone' : h.wildfire === 'near' ? 'Within 250 m' : 'Outside';
-  return `<div><dt>Fault-rupture zone</dt><dd>${h.ruptureZone ? 'Inside' : 'Outside'}</dd></div>
+  const flood = !h.flood ? unknown : h.flood.zone ? `Zone ${h.flood.zone}${level}` : 'Not mapped';
+  const fire = { inside: 'Inside high-risk zone', near: 'Within 250 m', outside: 'Outside' }[h.wildfire] ?? unknown;
+  const rupture = h.ruptureZone === true ? 'Inside' : h.ruptureZone === false ? 'Outside' : unknown;
+  return `<div><dt>Fault-rupture zone</dt><dd>${esc(rupture)}</dd></div>
       <div><dt>FEMA flood zone</dt><dd>${esc(flood)}</dd></div>
       <div><dt>State wildfire zone</dt><dd>${esc(fire)}</dd></div>`;
 }
@@ -190,7 +192,7 @@ function checksSection(l) {
   const item = (c) => `<li class="check ${c.done ? 'done' : c.level === 'look' ? 'look' : 'note'}"><b>${c.done ? '✓ ' : ''}${esc(c.title)}</b><span>${esc(c.detail)}</span></li>`;
   const count = rest.length + every.length;
   return `<section class="checks"><h3>Worth checking${look.length ? ` · ${look.length}` : ''}</h3>
-    ${look.length ? `<ul class="check-list">${look.map(item).join('')}</ul>` : '<p class="check-none">Nothing specific to this house stands out.</p>'}
+    ${look.length ? `<ul class="check-list">${look.map(item).join('')}</ul>` : '<p class="check-none">No priority checks flagged.</p>'}
     ${count ? `<details class="check-more"><summary>${count} more to know</summary>
       ${rest.length ? `<ul class="check-list">${rest.map(item).join('')}</ul>` : ''}
       ${every.length ? `<h4>Every Salt Lake house</h4><ul class="check-list">${every.map((c) => item({ ...c, level: 'note' })).join('')}</ul>` : ''}
