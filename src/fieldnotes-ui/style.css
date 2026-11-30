@@ -1814,6 +1814,20 @@ body[data-collection="houses"] .photo img { object-fit: cover; }
 .gate { margin: 3px 0; color: var(--soft); font-size: 12px; }
 .gate small { color: var(--muted); }
 .remarks { color: var(--soft); font-size: 12px; line-height: 1.7; }
+.checks .check-list { margin: 0; padding: 0; list-style: none; }
+.checks .check { display: grid; gap: 3px; padding: 9px 0 9px 12px; border-top: 1px solid var(--line); box-shadow: inset 2px 0 0 var(--line-strong); }
+.checks .check:first-child { border-top: 0; }
+.checks .check b { color: var(--ink); font-size: 13px; font-weight: 600; }
+.checks .check span { color: var(--soft); font-size: 12px; line-height: 1.55; }
+.checks .check.look { box-shadow: inset 2px 0 0 var(--ink); }
+.checks .check.note b { color: var(--soft); font-weight: 500; }
+.checks .check.done b { color: var(--muted); font-weight: 500; }
+.checks .check.done span { color: var(--muted); }
+.checks .check-none { color: var(--soft); font-size: 12px; }
+.checks .check-more { margin-top: 10px; }
+.checks .check-more summary { cursor: pointer; padding: 6px 0; color: var(--soft); font-size: 11px; letter-spacing: 0.1em; text-transform: uppercase; }
+.checks .check-more h4 { margin: 14px 0 4px; color: var(--muted); font-size: 10px; font-weight: 400; letter-spacing: 0.12em; text-transform: uppercase; }
+.checks .check-src { margin-top: 12px; color: var(--muted); font-size: 11px; line-height: 1.5; }
 dialog.narrow { max-width: 620px; }
 .sheet-body { padding: 28px 30px; }
 .sheet-body h2 { margin: 4px 0 10px; font: 700 26px/1.05 var(--heading); letter-spacing: -0.015em; text-transform: uppercase; }

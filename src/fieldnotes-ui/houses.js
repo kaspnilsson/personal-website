@@ -30,7 +30,7 @@ function normalize(raw) {
   const liveC = (raw.live.comparisons ?? []).filter((c) => !mc.syncedThrough || c.at > mc.syncedThrough);
   return {
     listings, profile, exportedAt: raw.exportedAt, token: raw.token,
-    components: raw.meta.components, reasons: raw.meta.reasons, hazardPortal: raw.meta.hazardPortal,
+    components: raw.meta.components, reasons: raw.meta.reasons, hazardPortal: raw.meta.hazardPortal, everyHouse: raw.meta.everyHouse ?? [],
     status: { ...raw.meta.status, pendingRequests: (raw.live.requests ?? []).filter((r) => r.status === 'pending' && !done.has(r.id)), unprocessedNotes: (raw.meta.status?.unprocessedNotes ?? 0) + unsynced },
     comparisons: { count: mc.count + liveC.length, pairs: [...mc.pairs, ...liveC.map((c) => [c.a, c.b])] },
   };
@@ -167,6 +167,37 @@ function hydrate(scope) {
   }).catch(() => {});
 }
 
+// Awareness list from the pipeline: build-year issues, location hazards and what the listing
+// says was fixed. Only "look" items show up front; the rest folds away.
+function hazardRows(h) {
+  if (!h) return '';
+  if (h.error) return '<div><dt>Hazard maps</dt><dd>Lookup failed</dd></div>';
+  const sub = h.flood?.subtype ?? '';
+  const level = h.flood?.sfha ? ' (high risk)' : /0\.2/.test(sub) ? ' (moderate)' : /minimal/i.test(sub) ? ' (minimal)' : '';
+  const flood = h.flood ? `Zone ${h.flood.zone ?? '?'}${level}` : 'Not mapped';
+  const fire = h.wildfire === 'inside' ? 'Inside high-risk zone' : h.wildfire === 'near' ? 'Within 250 m' : 'Outside';
+  return `<div><dt>Fault-rupture zone</dt><dd>${h.ruptureZone ? 'Inside' : 'Outside'}</dd></div>
+      <div><dt>FEMA flood zone</dt><dd>${esc(flood)}</dd></div>
+      <div><dt>State wildfire zone</dt><dd>${esc(fire)}</dd></div>`;
+}
+
+function checksSection(l) {
+  const all = l.checks ?? [];
+  const every = snap?.everyHouse ?? [];
+  if (!all.length && !every.length) return '';
+  const look = all.filter((c) => c.level === 'look' && !c.done);
+  const rest = all.filter((c) => !(c.level === 'look' && !c.done));
+  const item = (c) => `<li class="check ${c.done ? 'done' : c.level === 'look' ? 'look' : 'note'}"><b>${c.done ? '✓ ' : ''}${esc(c.title)}</b><span>${esc(c.detail)}</span></li>`;
+  const count = rest.length + every.length;
+  return `<section class="checks"><h3>Worth checking${look.length ? ` · ${look.length}` : ''}</h3>
+    ${look.length ? `<ul class="check-list">${look.map(item).join('')}</ul>` : '<p class="check-none">Nothing specific to this house stands out.</p>'}
+    ${count ? `<details class="check-more"><summary>${count} more to know</summary>
+      ${rest.length ? `<ul class="check-list">${rest.map(item).join('')}</ul>` : ''}
+      ${every.length ? `<h4>Every Salt Lake house</h4><ul class="check-list">${every.map((c) => item({ ...c, level: 'note' })).join('')}</ul>` : ''}
+    </details>` : ''}
+    <p class="check-src">From the build year, the listing text and public maps (UGS, FEMA, the state wildfire map, EPA). Things to know, not a verdict; none of it changes the fit score.</p></section>`;
+}
+
 function detailSections(m) {
   const l = m.raw;
   const e = l.enrichment ?? {};
@@ -186,8 +217,10 @@ function detailSections(m) {
     <section><h3>The location</h3><dl class="measurements">
       <div><dt>Elevation</dt><dd>${e.elevation?.value ? `${e.elevation.value.toLocaleString()} ft` : '?'}</dd></div>
       <div><dt>Nearest mapped fault</dt><dd>${e.fault?.error ? 'Lookup failed' : e.fault?.withinM ? `Within ${esc(e.fault.withinM)} m` : e.fault ? `None within ${esc(e.fault.beyondM)} m` : '?'}</dd></div>
+      ${hazardRows(e.hazards)}
       ${drives}
     </dl></section>
+    ${checksSection(l)}
     ${(l.priceHistory?.length ?? 0) > 1 ? `<section><h3>Price history · our observations</h3><p>${l.priceHistory.map((p) => `${new Date(p.at).toLocaleDateString()}: ${money(p.price)}`).map(esc).join(' → ')}</p></section>` : ''}
     <section class="assessment" tabindex="-1"><h3>Fit score: ${esc(l.score.fit ?? '—')} / 100</h3><p>${esc(l.score.coverage)}% of the score has evidence. Weighted by your preferences and what you have saved, passed and picked.</p>
       ${l.score.evidence.map((c) => `<div class="bar"><span>${esc(c.label)}</span><span class="track"><span class="fill" data-w="${esc(c.value ?? 0)}"></span></span><span>${esc(c.value ?? '?')}</span></div>`).join('')}
@@ -319,7 +352,7 @@ const adapter = {
         { title: 'Your checks', text: `Must: ${checks.filter((c) => c.mode === 'hard').map((c) => c.text).join(' · ') || 'none'}. Prefer: ${checks.filter((c) => c.mode !== 'hard').map((c) => c.text).join(' · ') || 'none'}.` },
         { title: 'Latest crawl', text: [s.lastRun ? fmt(s.lastRun.importedAt) : 'No crawl yet', s.pendingRequests.length ? `${s.pendingRequests.length} crawl queued` : null, snap.exportedAt ? `scores changed ${fmt(snap.exportedAt)}` : null].filter(Boolean).join(' · ') },
       ],
-      footerHtml: 'Drive times assume no traffic. Elevation from USGS, faults from UGS. Check everything at the source.',
+      footerHtml: 'Drive times assume no traffic. Elevation from USGS; faults and fault zones from UGS; flood zones from FEMA; wildfire zone from the state. Check everything at the source.',
     };
   },
 
