@@ -3,6 +3,7 @@ import { decryptCatalog, masterSecret } from './auth.mjs';
 import { configuredStore, reviewStorageKey } from './storage.mjs';
 import { browserRow } from './browser-catalog.mjs';
 import { expireStock } from './freshness.mjs';
+import { listClothingRequests } from './requests.mjs';
 
 type CatalogRow = {
   reviewKey: string;
@@ -22,10 +23,13 @@ export function snapshot() {
 }
 export async function browserCatalog() {
   const source = snapshot(), store = configuredStore();
-  const records = await store.getMany(source.catalog.items.map(row => reviewStorageKey(row.reviewKey)));
+  const [records, crawlRequests] = await Promise.all([
+    store.getMany(source.catalog.items.map(row => reviewStorageKey(row.reviewKey))),
+    listClothingRequests(store),
+  ]);
   const items = source.catalog.items.map((row, index) => {
     const state = records[index] ? JSON.parse(records[index]).state : null;
     return browserRow(expireStock(state ? { ...row, status: state.status, reviewNote: state.reviewNote ?? '', reviewReasons: state.reviewReasons ?? [] } : row));
   });
-  return { ...source.catalog, items };
+  return { ...source.catalog, items, crawlRequests };
 }

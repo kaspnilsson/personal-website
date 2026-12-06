@@ -81,6 +81,19 @@ export function initDeck(core) {
     const kicker = m.swipeKicker || m.swipeTag
       ? `<div class="swipe-kicker">${m.swipeKicker ? `<span>${esc(m.swipeKicker)}</span>` : ''}${m.swipeTag ? `<span class="size-tag">${esc(m.swipeTag)}</span>` : ''}</div>`
       : '';
+    if (adapter.splitSwipeCard) {
+      return `<article class="swipe-card split ${cls}" data-id="${esc(m.id)}" data-photo-index="0">
+        <div class="swipe-media">${adapter.photo(m, { eager: true, className: 'swipe-photo' })}${dots}</div>
+        <div class="stamp s-save">Save</div><div class="stamp s-pass">Pass</div><div class="stamp s-watch">Watch</div>
+        <div class="swipe-info">
+          <div class="swipe-head"><span class="card-price">${esc(m.shortPrice ?? '')}</span>${m.badge ? `<span class="deal">${esc(m.badge)}</span>` : ''}<span class="score-number">${m.score?.value ?? '—'}<small>/100</small></span></div>
+          ${kicker}
+          <div class="swipe-title">${esc(m.title)}</div>
+          <div class="facts">${esc(m.facts ?? '')}</div>
+          ${core.pointsList(m, adapter.swipeMaxPoints ?? 2)}
+        </div>
+      </article>`;
+    }
     return `<article class="swipe-card ${cls}" data-id="${esc(m.id)}" data-photo-index="0">
       ${adapter.photo(m, { eager: true, className: 'swipe-photo' })}${dots}
       <div class="stamp s-save">Save</div><div class="stamp s-pass">Pass</div><div class="stamp s-watch">Watch</div>
@@ -111,9 +124,13 @@ export function initDeck(core) {
         <div class="row">${undoBtn}${pairwise ? '<button data-more-ab class="primary">Play this-or-that</button>' : ''}<button data-layout="list" class="subtle">Browse this view</button></div></div>`;
       return;
     }
+    const topModel = top.type === 'one' ? byId(top.id) : null;
+    const openBtn = adapter.quickOpen && topModel?.link?.url
+      ? `<a class="round small" href="${esc(topModel.link.url)}" target="_blank" rel="noopener noreferrer" aria-label="${esc(topModel.link.label ?? 'Open listing')}">↗</a>`
+      : '';
     el.innerHTML = `${meta}<div class="deck-stack">${next ? item(next, 'behind') : ''}${item(top, 'top')}</div>
       ${top.type === 'one'
-    ? `<div class="deck-actions">${undoBtn}<button data-swipe="pass" class="round" aria-label="Pass">✕</button><button data-swipe="watch" class="round" aria-label="Watch">★</button><button data-swipe="save" class="round save" aria-label="Save">♥</button><button data-swipe="info" class="round small" aria-label="Details">i</button></div>`
+    ? `<div class="deck-actions">${undoBtn}<button data-swipe="pass" class="round" aria-label="Pass">✕</button><button data-swipe="watch" class="round" aria-label="Watch">★</button><button data-swipe="save" class="round save" aria-label="Save">♥</button><button data-swipe="info" class="round small" aria-label="Details">i</button>${openBtn}</div>`
     : `<div class="deck-actions ab">${undoBtn}<button data-pick="tie" class="subtle">Both good</button><button data-pick="neither" class="subtle">Neither</button><button data-pick="skip" class="text-button">Skip</button></div>`}`;
     adapter.hydrate?.(el);
     if (top.type === 'one') attach($('#deck .swipe-card.top'));
@@ -157,8 +174,9 @@ export function initDeck(core) {
       if (d) return fly(card, d, dx, dy);
       reset();
       if (moved) return;
-      // Tap the left or right third for photos (as in dating apps); the middle opens details.
+      // Split cards: tapping the info strip always opens details; tapping photo edges flips photos.
       const m = byId(card.dataset.id);
+      if (card.classList.contains('split') && e.target.closest('.swipe-info')) return core.detail(card.dataset.id);
       const box = card.getBoundingClientRect();
       const x = (e.clientX - box.left) / box.width;
       if (m?.photoCount > 1 && (x < 0.3 || x > 0.7)) return flipPhoto(card, m, x < 0.3 ? -1 : 1);
@@ -283,8 +301,12 @@ export function initDeck(core) {
     if (!opts.length) return;
     why = { ...ctx, chosen: new Set() };
     const q = ctx.kind === 'decision' ? (ctx.decision === 'pass' ? 'Why not?' : 'What do you like?') : 'What decided it?';
+    const m = ctx.kind === 'decision' ? byId(ctx.id) : null;
+    const openLink = ctx.kind === 'decision' && ctx.decision !== 'pass' && adapter.quickOpen && m?.link?.url
+      ? `<a class="why-open" href="${esc(m.link.url)}" target="_blank" rel="noopener noreferrer">${esc(m.link.label ?? 'Open listing')} ↗</a>`
+      : '';
     const note = ctx.kind === 'decision' ? '<input class="why-note" type="text" maxlength="500" enterkeyhint="done" placeholder="Anything else? Type it here (optional)" aria-label="Note">' : '';
-    $('#why').innerHTML = `<div class="why-head"><span class="why-q">${q}</span><button class="text-button" data-why-done>Done</button></div><div class="why-chips">${opts.map(([k, v]) => `<button data-why="${esc(k)}">${esc(v)}</button>`).join('')}</div>${note}`;
+    $('#why').innerHTML = `<div class="why-head"><span class="why-q">${q}</span><span class="why-head-actions">${openLink}<button class="text-button" data-why-done>Done</button></span></div><div class="why-chips">${opts.map(([k, v]) => `<button data-why="${esc(k)}">${esc(v)}</button>`).join('')}</div>${note}`;
     const input = $('#why .why-note');
     if (input) {
       // Typing holds the sheet open; Enter or Done sends it.

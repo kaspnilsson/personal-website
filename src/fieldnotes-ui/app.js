@@ -173,6 +173,13 @@ function detail(id) {
       <button class="text-button" data-review="clear">Reset to unreviewed</button><p class="fine-print">Decisions and notes sync to your private account.${adapter.afterDecisionNote ? ` ${esc(adapter.afterDecisionNote)}` : ''}</p></section></div>`;
   $('#review-note').value = m.note ?? '';
   $$('#detail-content [data-w]').forEach((el) => { el.style.width = `${Math.max(0, Math.min(100, Number(el.dataset.w) || 0))}%`; });
+  $$('#detail-content [data-start]').forEach((el) => {
+    const s = Math.max(0, Math.min(100, Number(el.dataset.start) || 0));
+    const e = Math.max(s, Math.min(100, Number(el.dataset.end) || 0));
+    el.style.left = `${s}%`;
+    el.style.width = `${Math.max(2, e - s)}%`;
+  });
+  $$('#detail-content [data-pos]').forEach((el) => { el.style.left = `${Math.max(0, Math.min(100, Number(el.dataset.pos) || 0))}%`; });
   adapter.hydrate?.($('#detail-content'));
   if (!$('#detail').open) $('#detail').showModal();
   attachHeroSwipe();
