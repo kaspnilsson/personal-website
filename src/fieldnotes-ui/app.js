@@ -62,21 +62,29 @@ function pointsList(m, max = 3) {
   return items.length ? `<ul class="pc">${items.join('')}</ul>` : '';
 }
 
+// A ruled row of key numbers (value over a short label). Adapters opt in with `m.metrics`.
+function metricStrip(m) {
+  if (!m.metrics?.length) return '';
+  return `<div class="metric-strip">${m.metrics.map((x) => `<div class="metric${x.on ? ' on' : ''}${x.off ? ' off' : ''}"><b>${esc(x.v)}</b><span>${esc(x.k)}</span></div>`).join('')}</div>`;
+}
+
 function card(m, i = 0) {
   const s = m.status;
+  const scoreTop = !!adapter.cardScoreTop;
   // One tap target (photo or title) opens details; the card keeps the heart and one listing link.
   return `<article class="card ${m.dim ? 'dim' : ''}" data-id="${esc(m.id)}">
     <div class="card-visual"><button class="image-link" data-detail="${esc(m.id)}" aria-label="View details for ${esc(m.title)}">${adapter.photo(m, { eager: i < 6 })}</button>${m.badge ? `<span class="evidence-badge ${esc(m.badgeClass ?? '')}">${esc(m.badge)}</span>` : ''}
       <button class="save-icon ${s === 'save' ? 'is-saved' : ''}" data-save="${esc(m.id)}" aria-label="${s === 'save' ? 'Unsave' : 'Save'} ${esc(m.title)}" aria-pressed="${s === 'save'}">${s === 'save' ? '♥' : '♡'}</button>
       ${m.photoCount > 1 ? `<span class="photo-count">${m.photoCount} photos</span>` : ''}</div>
-    <div class="card-body"><div class="card-kicker"><span>${esc(m.kicker ?? '')}</span>${m.tag ? `<span class="size-tag">${esc(m.tag)}</span>` : ''}</div>
+    <div class="card-body"><div class="card-kicker"><span>${esc(m.kicker ?? '')}</span>${scoreTop ? scoreButton(m) : m.tag ? `<span class="size-tag">${esc(m.tag)}</span>` : ''}</div>
       <h2 class="card-title"><button class="title-link" data-detail="${esc(m.id)}">${esc(m.title)}</button></h2>
-      <div class="card-price">${m.priceHtml ?? ''}</div>
+      <div class="card-price-row"><div class="card-price">${m.priceHtml ?? ''}</div>${m.priceAside ? `<div class="price-aside">${m.priceAside}</div>` : ''}</div>
+      ${metricStrip(m)}
       ${m.facts ? `<p class="condition" title="${esc(m.facts)}">${esc(m.facts)}</p>` : ''}
       ${m.editorial ? `<p class="editorial-preview" title="${esc(m.editorial)}">${esc(m.editorial)}</p>` : ''}
       ${pointsList(m, adapter.cardMaxPoints ?? 3)}
       ${m.caution ? `<p class="card-caution" title="${esc(m.caution)}">${esc(m.caution)}</p>` : ''}
-      <div class="card-foot">${scoreButton(m)}${s ? `<span class="review-status">${LABELS[s]}</span>` : ''}${m.link?.url ? `<a class="listing-link" href="${esc(m.link.url)}" target="_blank" rel="noopener noreferrer" aria-label="Open original listing for ${esc(m.title)}">${esc(m.link.label ?? 'Open listing')} <span aria-hidden="true">↗</span></a>` : ''}</div></div>
+      <div class="card-foot">${scoreTop ? '' : scoreButton(m)}${s ? `<span class="review-status">${LABELS[s]}</span>` : ''}${m.link?.url ? `<a class="listing-link" href="${esc(m.link.url)}" target="_blank" rel="noopener noreferrer" aria-label="Open original listing for ${esc(m.title)}">${esc(m.link.label ?? 'Open listing')} <span aria-hidden="true">↗</span></a>` : ''}</div></div>
   </article>`;
 }
 
@@ -95,7 +103,8 @@ function tile(m, i = 0) {
 const currentRows = () => adapter.sort(adapter.filter(state.items, state.view), state.sort);
 
 function renderNav() {
-  const btn = (v) => `<button data-view="${v.id}"><span>${esc(v.title)}</span><span class="count"></span></button>`;
+  // Phones show the short label so every main view fits on one row beside "More".
+  const btn = (v) => `<button data-view="${v.id}"><span class="v-name"><span class="v-long">${esc(v.title)}</span>${v.short ? `<span class="v-short">${esc(v.short)}</span>` : ''}</span><span class="count"></span></button>`;
   $('#nav-main').innerHTML = adapter.views.filter((v) => v.group !== 'more').map(btn).join('');
   $('#nav-more').innerHTML = adapter.views.filter((v) => v.group === 'more').map(btn).join('');
   $('.more-views').hidden = !adapter.views.some((v) => v.group === 'more');
@@ -161,12 +170,23 @@ function detail(id) {
     ? `<div class="reason-chips">${Object.entries(adapter.reasons.labels).map(([k, label]) => `<button data-reason="${esc(k)}" class="${m.reasons?.includes(k) ? 'on' : ''}" aria-pressed="${!!m.reasons?.includes(k)}">${esc(label)}</button>`).join('')}</div>` : '';
   state.heroIndex = 0;
   const nav = m.photoCount > 1 ? `<button class="hero-nav prev" data-hero-step="-1" aria-label="Previous photo">‹</button><button class="hero-nav next" data-hero-step="1" aria-label="Next photo">›</button><span class="hero-count">1 / ${m.photoCount}</span>` : '';
+  // Adapters may replace the pill row with one quiet meta line, drop the pros list when their
+  // own sections already carry those numbers, and fill the gallery column with an aside.
+  const status = `<span id="detail-status">${esc(LABELS[m.status] ?? 'Unreviewed')}</span>`;
+  const meta = adapter.detailMeta
+    ? `<p class="detail-meta">${adapter.detailMeta(m)}${status}</p>`
+    : `<div class="pills">${(m.pills ?? []).map((p) => `<span>${esc(p)}</span>`).join('')}${status}</div>`;
+  const glance = adapter.detailGlance !== false && (m.pros?.length || m.cons?.length) ? `<section><h3>At a glance</h3>${pointsList(m, 6)}</section>` : '';
+  const aside = adapter.detailAside?.(m) ?? '';
+  $('#detail').classList.toggle('has-aside', !!aside);
   $('#detail-content').innerHTML = `<div class="detail-gallery"><div id="hero-photo"><div id="hero-slot">${adapter.photo(m, { eager: true })}</div>${nav}</div>${thumbs}${adapter.imageCredit?.(m) ?? ''}</div>
+    ${aside ? `<div class="detail-aside">${aside}</div>` : ''}
     <div class="detail-copy"><p class="eyebrow">${esc(m.eyebrow ?? '')}</p><h2>${esc(m.fullTitle ?? m.title)}</h2>
-    <div class="detail-metrics">${scoreButton(m)}<div class="detail-price">${m.priceHtml ?? ''}</div></div>
-    <div class="pills">${(m.pills ?? []).map((p) => `<span>${esc(p)}</span>`).join('')}<span id="detail-status">${esc(LABELS[m.status] ?? 'Unreviewed')}</span></div>
+    ${m.detailSub ? `<p class="detail-sub">${esc(m.detailSub)}</p>` : ''}
+    <div class="detail-metrics">${scoreButton(m)}<div class="detail-price">${m.priceHtml ?? ''}${m.detailPriceNote ? `<small class="detail-price-note">${esc(m.detailPriceNote)}</small>` : ''}</div></div>
+    ${meta}
     <div class="detail-actions">${linkAnchor(m, 'original-listing detail-original')}<button class="subtle" data-compare-toggle="${esc(m.id)}">${state.selected.has(m.id) ? 'Remove from compare' : 'Add to compare'}</button></div>
-    ${m.pros?.length || m.cons?.length ? `<section><h3>At a glance</h3>${pointsList(m, 6)}</section>` : ''}
+    ${glance}
     ${adapter.detailSections(m)}
     <section class="review-box">${reasons ? `<label>What drives your call</label>${reasons}` : ''}<label for="review-note">Your notes</label><textarea id="review-note" maxlength="2000" placeholder="Add a note with your decision"></textarea>
       <div class="review-actions"><button data-review="save">♡ Save</button><button data-review="watch">Watch</button><button data-review="pass">Pass</button></div>
@@ -182,6 +202,7 @@ function detail(id) {
   $$('#detail-content [data-pos]').forEach((el) => { el.style.left = `${Math.max(0, Math.min(100, Number(el.dataset.pos) || 0))}%`; });
   adapter.hydrate?.($('#detail-content'));
   if (!$('#detail').open) $('#detail').showModal();
+  $('#detail').scrollTop = 0; // a reopened dialog keeps its old scroll; every record starts at the top
   attachHeroSwipe();
 }
 
@@ -291,7 +312,7 @@ function refreshChrome() {
 }
 
 // ---------- the core object handed to the deck, the map and adapter actions ----------
-const core = { adapter, state, byId, render, detail, load, card, pointsList, LABELS, KEY, refreshChrome, rows: () => adapter.filter(state.items, state.view) };
+const core = { adapter, state, byId, render, detail, load, card, pointsList, metricStrip, LABELS, KEY, refreshChrome, rows: () => adapter.filter(state.items, state.view) };
 const deck = initDeck(core);
 const map = initMap(core);
 

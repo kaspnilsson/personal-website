@@ -556,10 +556,10 @@ const adapter = {
   legacySortKey: 'fieldnotes.sort.v2',
   defaultView: 'triage',
   views: [
-    { id: 'triage', title: 'To review', description: 'Editorial picks, research leads, and top-scoring captures from the latest crawl — hiding passes so you can finish the queue.' },
-    { id: 'latest', title: 'Latest crawl', description: 'Everything captured in the last search, including lower-scoring leads and passes.' },
+    { id: 'triage', title: 'To review', short: 'Review', description: 'Editorial picks, research leads, and top-scoring captures from the latest crawl — hiding passes so you can finish the queue.' },
+    { id: 'latest', title: 'Latest crawl', short: 'Latest', description: 'Everything captured in the last search, including lower-scoring leads and passes.' },
     { id: 'liked', title: 'Saved', description: 'Pieces you saved for later.' },
-    { id: 'watching', title: 'Watchlist', description: 'Pieces to revisit for price drops or auction ends.' },
+    { id: 'watching', title: 'Watchlist', short: 'Watch', description: 'Pieces to revisit for price drops or auction ends.' },
     { id: 'qualified', title: 'Shortlist', description: 'Pieces that pass every fit, style, editorial, and stock gate.' },
     { id: 'all', title: 'All discoveries', description: 'Every captured listing across crawls, including older and lower-scoring pieces.', group: 'more' },
     { id: 'stretch', title: 'Exceptional Acronym', description: 'Selected secondhand Acronym above your ¥90,000 routine ceiling. Stretch-budget research, not purchase recommendations.', group: 'more' },
