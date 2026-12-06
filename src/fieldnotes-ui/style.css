@@ -2002,3 +2002,35 @@ a.round { text-decoration: none; }
 .sheet-body #search-req-brands, .sheet-body #search-req-max { width: 100%; }
 .sheet-coverage p { margin: 8px 0; color: var(--soft); font-size: 11.5px; line-height: 1.6; }
 .sheet-coverage small { color: var(--muted); }
+
+/* Houses: landscape cover in split swipe, structural strip on cards, glass-box score & summary grid */
+body[data-collection="houses"] .swipe-card.split .photo img { object-fit: cover; }
+.swipe-sub { margin-top: 3px; color: var(--ink); font-size: 11px; letter-spacing: 0.01em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.swipe-caution { margin-top: 5px; padding: 4px 7px; color: var(--ink); font-size: 10.5px; line-height: 1.35; box-shadow: inset 2px 0 0 var(--ink), inset 0 0 0 1px var(--line-strong); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.house-summary { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1px; margin: 14px 0 0; background: var(--line); box-shadow: inset 0 0 0 1px var(--line); }
+.house-stat { display: grid; gap: 3px; align-content: start; padding: 11px 12px; background: var(--paper); }
+.house-stat span { color: var(--muted); font-size: 9.5px; letter-spacing: 0.12em; text-transform: uppercase; }
+.house-stat b { color: var(--ink); font: 700 15px/1.2 var(--heading); font-variant-numeric: tabular-nums; }
+.house-stat small { color: var(--soft); font-size: 10.5px; line-height: 1.4; }
+.score-eq { margin: 4px 0 12px; color: var(--soft); font-size: 12px; line-height: 1.5; }
+.score-list { display: grid; gap: 11px; margin: 10px 0 14px; }
+.score-row { display: grid; gap: 4px; }
+.score-row-head { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; font-size: 12px; }
+.score-row-head span { color: var(--ink); }
+.score-row-head b { color: var(--ink); font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.score-row-head small { color: var(--muted); font-weight: 400; }
+.score-row .track { display: block; height: 4px; background: var(--line); }
+.score-row .fill { display: block; height: 100%; background: var(--ink); }
+.score-row.missing .fill { background: var(--muted); }
+.score-fact { color: var(--soft); font-size: 11px; line-height: 1.45; }
+.score-deductions { display: grid; gap: 6px; margin: 12px 0 10px; }
+.score-deduction { margin: 0; padding: 7px 10px; color: var(--ink); font-size: 12px; line-height: 1.45; box-shadow: inset 2px 0 0 var(--ink), inset 0 0 0 1px var(--line-strong); }
+.score-deduction small { color: var(--muted); }
+.gate-summary { margin: 8px 0 0; color: var(--muted); font-size: 11px; line-height: 1.5; }
+.spec-drawer { margin-top: 18px; border-top: 1px solid var(--line); padding-top: 10px; }
+.spec-drawer summary { cursor: pointer; padding: 6px 0; color: var(--soft); font-size: 10.5px; letter-spacing: 0.12em; text-transform: uppercase; }
+.spec-drawer summary:hover { color: var(--ink); }
+.spec-drawer .measurements { margin-top: 10px; }
+@media (max-width: 540px) {
+  .house-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}

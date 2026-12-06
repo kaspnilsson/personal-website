@@ -132,12 +132,25 @@ test('houses adapter renders county CAMA facts, second-home carry, expanded haza
         id: 'redfin:101',
         url: 'https://www.redfin.com/UT/Sandy/x/home/101',
         address: '1669 E 8685 S, Sandy, UT 84093',
-        price: 800000, beds: 4, baths: 3, sqft: 2600, ppsf: 308, yearBuilt: 1955, lotSqft: 16988,
-        hoaMonthly: 0, daysOnMarket: 24, firstSeenAt: '2026-12-01T00:00:00Z',
-        score: { fit: 81, coverage: 100, hardFail: false, softFails: 0, evidence: [{ label: 'Drive', value: 85 }], gates: [] },
+        price: 800000, beds: 4, baths: 3, sqft: 3200, effectiveSqft: 2900, ppsf: 250, yearBuilt: 1955, lotSqft: 16988,
+        hoaMonthly: 0, daysOnMarket: 24, avgDrive: 24, firstSeenAt: '2026-12-01T00:00:00Z',
+        score: {
+          fit: 73, base: 81.2, softPenalty: 8, coverage: 100, hardFail: false, softFails: 1,
+          evidence: [
+            { key: 'lot', label: 'Lot size', value: 60, weight: 5, points: 3.0, maxPoints: 5.0, fact: '0.39 acres' },
+            { key: 'drive', label: 'Drive to Snowbird and Solitude', value: 88, weight: 25, points: 22.0, maxPoints: 25.0, fact: '24 min avg (20m Snowbird, 28m Solitude)' },
+          ],
+          gates: [
+            { key: 'maxPrice', mode: 'hard', status: 'pass', detail: null },
+            { key: 'minElevationFt', mode: 'soft', status: 'fail', detail: '4,620 ft' },
+          ],
+        },
         leverage: { score: 20, reasons: [] },
         points: { pros: [], cons: [], deal: null },
-        checks: [{ key: 'secondHomeTax', level: 'look', title: 'Unincorporated SLCo tax district (1.24%)', detail: 'Higher tax district.' }],
+        checks: [
+          { key: 'secondHomeTax', level: 'look', title: 'Unincorporated SLCo tax district (1.24%)', detail: 'Higher tax district.' },
+          { key: 'traffic', level: 'look', title: 'Fronts WASATCH BLVD', detail: 'Busy road.' },
+        ],
         carry: {
           year: 2026, taxDistrict: '34', jurisdiction: 'Unincorporated Salt Lake County', unincorporated: true,
           rate: 0.012432, ratePct: 1.2432,
@@ -147,7 +160,7 @@ test('houses adapter renders county CAMA facts, second-home carry, expanded haza
           hoaMonthly: 0, hoaAnnual: 0, annualCarryAtAsk: 9946, monthlyCarryAtAsk: 829,
         },
         enrichment: {
-          elevation: { value: 4920 },
+          elevation: { value: 4620 },
           fault: { withinM: null, beyondM: 1200 },
           hazards: {
             version: 3, ruptureZone: false, wildfire: 'outside',
@@ -159,12 +172,12 @@ test('houses adapter renders county CAMA facts, second-home carry, expanded haza
           county: {
             version: 1, matched: true, parcelId: '28041270280000', taxYear: 2026, taxDistrict: '34',
             exteriorWall: 'BRICK', roofing: 'ASPHALT-SHNG', sewer: 'PUBLIC', overallCondition: 'AVERAGE', effectiveYearBuilt: 2010,
-            aboveGradeSqft: 1715, basementSqft: 885, finishedBasementSqft: 700, totalAssessorSqft: 2600,
+            aboveGradeSqft: 1715, basementSqft: 885, finishedBasementSqft: 400, finishedAssessorSqft: 2115, totalAssessorSqft: 2600,
             traffic: 'MEDIUM', trafficInfluence: 'NEGATIVE',
             assessorUrl: 'https://apps.saltlakecounty.gov/assessor/new/valuationInfoExpanded.cfm?parcel_id=28041270280000',
           },
           traffic: { version: 1, roads: [{ name: 'WASATCH BLVD', withinM: 45, fclass: 'Minor Arterial', speed: 40, aadt: 15000 }] },
-          drive: { Snowbird: { minutes: 24, miles: 12.1 } },
+          drive: { Snowbird: { minutes: 20, miles: 11.2 }, Solitude: { minutes: 28, miles: 14.9 } },
         },
       },
     ],
@@ -174,15 +187,30 @@ test('houses adapter renders county CAMA facts, second-home carry, expanded haza
     globalThis.fetch = async () => ({ ok: true, status: 200, json: async () => fakeHouses });
     globalThis.location = { reload() {} };
     const { default: houses } = await import('../src/fieldnotes-ui/houses.js');
+    assert.equal(houses.splitSwipeCard, true);
     const loaded = await houses.load();
     assert.equal(loaded.items.length, 1);
     const model = loaded.items[0];
     assert.ok(model.pills.some((p) => /\$829\/mo 2nd-home tax/.test(p)));
+    assert.match(model.facts, /485 unfin/);
+    assert.match(model.swipeSub, /24m resorts · 4,620 ft · ~\$829\/mo 2nd-home tax · Brick/);
+    assert.match(model.swipeCaution, /Fronts WASATCH BLVD/);
+    assert.match(model.swipeCaution, /Uninc\. SLCo 1\.24%/);
+    assert.match(model.swipeCaution, /\+600 sq ft vs county/);
     const html = houses.detailSections(model);
     assert.match(html, /SLCo Assessor ↗/);
+    assert.match(html, /class="house-summary"/);
+    assert.match(html, /Why it scores 73 \/ 100/);
+    assert.match(html, /Base 81\.2 pts − 8 soft-check penalty = 73 \/ 100/);
+    assert.match(html, /22\.0 <small>\/ 25\.0 pts<\/small>/);
+    assert.match(html, /24 min avg \(20m Snowbird, 28m Solitude\)/);
+    assert.ok(html.indexOf('Drive to Snowbird and Solitude') < html.indexOf('Lot size'), 'higher-weight factor sorts first');
+    assert.match(html, /−8 pts<\/b> · Elevation floor \(4,620 ft\)/);
+    assert.match(html, /Passed checks: Budget cap/);
     assert.match(html, /Estimated carry · second home/);
     assert.match(html, /\$9,946\/yr/);
     assert.match(html, /Unincorporated SLCo/);
+    assert.match(html, /Full county &amp; hazard record/);
     assert.match(html, /Moderate \(study req\.\)/);
     assert.match(html, /Debris-flow path ≤50 m/);
     assert.match(html, /WASATCH BLVD/);

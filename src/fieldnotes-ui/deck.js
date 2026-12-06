@@ -90,6 +90,8 @@ export function initDeck(core) {
           ${kicker}
           <div class="swipe-title">${esc(m.title)}</div>
           <div class="facts">${esc(m.facts ?? '')}</div>
+          ${m.swipeSub ? `<div class="swipe-sub">${esc(m.swipeSub)}</div>` : ''}
+          ${m.swipeCaution ? `<div class="swipe-caution">${esc(m.swipeCaution)}</div>` : ''}
           ${core.pointsList(m, adapter.swipeMaxPoints ?? 2)}
         </div>
       </article>`;
