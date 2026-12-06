@@ -12,6 +12,9 @@ test('the served Fieldnotes bundle matches src/fieldnotes-ui', () => {
 test('one shell serves every collection, and both adapters ship', () => {
   assert.match(assets['index.html'], /<body data-collection="clothing">/);
   for (const f of ['app.js', 'util.js', 'deck.js', 'map.js', 'clothing.js', 'houses.js', 'style.css', 'leaflet.js', 'leaflet.css']) assert.ok(assets[f], f);
+  assert.match(assets['app.js'], /readItemParam/);
+  assert.match(assets['app.js'], /URLSearchParams\(location\.search\)\.get\('item'\)/);
+  assert.match(assets['app.js'], /syncItemUrl/);
 });
 
 test('generated markup never uses inline style attributes (strict CSP)', () => {

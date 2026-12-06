@@ -31,6 +31,25 @@ const state = {
   visible: PAGE,
   saving: false,
 };
+let deepLinkChecked = false;
+function readItemParam() {
+  const q = new URLSearchParams(location.search).get('item');
+  if (q) return q;
+  if (location.hash.startsWith('#item=')) {
+    try { return decodeURIComponent(location.hash.slice(6)); } catch { return location.hash.slice(6); }
+  }
+  return null;
+}
+function syncItemUrl(id) {
+  try {
+    const u = new URL(location.href);
+    if (id) u.searchParams.set('item', id);
+    else u.searchParams.delete('item');
+    if (u.hash.startsWith('#item=')) u.hash = state.view ? `#${state.view}` : '';
+    const next = `${u.pathname}${u.search}${u.hash}`;
+    if (next !== `${location.pathname}${location.search}${location.hash}`) history.replaceState(null, '', next);
+  } catch {}
+}
 if (adapter.views.some((v) => v.id === location.hash.slice(1))) state.view = location.hash.slice(1);
 
 const byId = (id) => state.items.find((m) => m.id === id);
@@ -204,6 +223,7 @@ function detail(id) {
   if (!$('#detail').open) $('#detail').showModal();
   $('#detail').scrollTop = 0; // a reopened dialog keeps its old scroll; every record starts at the top
   attachHeroSwipe();
+  syncItemUrl(id);
 }
 
 /** Show photo `index` in the details gallery (wraps around), sync the counter and thumbnails. */
@@ -301,6 +321,11 @@ async function load() {
   adapter.filterBar?.refresh?.(d);
   deck.reset(); // new data: rebuild the deck from the current view
   render();
+  if (!deepLinkChecked) {
+    deepLinkChecked = true;
+    const target = readItemParam();
+    if (target && byId(target)) detail(target);
+  }
 }
 
 /** Sidebar counts and the title, without redrawing the deck or grid. */
@@ -389,8 +414,11 @@ document.addEventListener('change', (e) => {
   if (e.target.checked) state.selected.add(id); else state.selected.delete(id);
   updateTray();
 });
+$('#detail').addEventListener('close', () => { state.activeId = null; syncItemUrl(null); });
 $('#sort').addEventListener('change', () => { state.sort = $('#sort').value; store.set(KEY('sort'), state.sort); state.visible = PAGE; render(); });
 window.addEventListener('hashchange', () => {
+  const item = readItemParam();
+  if (item && byId(item) && (state.activeId !== item || !$('#detail').open)) return detail(item);
   const next = location.hash.slice(1) || adapter.defaultView;
   if (adapter.views.some((v) => v.id === next) && next !== state.view) { state.view = next; state.visible = PAGE; deck.reset(); render(); window.scrollTo({ top: 0 }); }
 });
