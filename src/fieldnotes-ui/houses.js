@@ -44,6 +44,37 @@ function priceCut(l) {
   return l.price < peak ? peak - l.price : null;
 }
 
+const validCounty = (l) => {
+  const c = l.enrichment?.county;
+  return c && !c.error && c.matched !== false ? c : null;
+};
+
+const unfinishedSqft = (county) => (county && Number.isFinite(county.basementSqft)
+  ? Math.max(0, county.basementSqft - (Number.isFinite(county.finishedBasementSqft) ? county.finishedBasementSqft : 0))
+  : 0);
+
+function cardFlags(l, county) {
+  const flags = [];
+  const checks = l.checks ?? [];
+  const has = (k, level = 'look') => checks.find((c) => c.key === k && !c.done && (!level || c.level === level));
+  if (has('landslide')) flags.push('Mapped landslide');
+  if (has('debrisFlow')) flags.push('Debris-flow path');
+  if (has('rupture')) flags.push('Fault-rupture zone');
+  if (has('flood')) flags.push('FEMA flood zone');
+  if (has('liquefaction')) flags.push('High liquefaction');
+  if (has('wildfire')) flags.push('High-risk wildfire');
+  if (has('traffic')) {
+    const road = l.enrichment?.traffic?.roads?.[0];
+    flags.push(road ? `${road.withinM <= 45 ? 'Fronts' : 'Near'} ${road.name}` : 'Heavy traffic');
+  }
+  if (has('sewerSystem')) flags.push('Non-public sewer');
+  if (has('secondHomeTax')) flags.push(`Uninc. SLCo ${l.carry?.ratePct ? `${l.carry.ratePct.toFixed(2)}%` : 'tax'}`);
+  if (Number.isFinite(l.sqft) && Number.isFinite(county?.totalAssessorSqft) && (l.sqft - county.totalAssessorSqft) >= 500) {
+    flags.push(`+${(l.sqft - county.totalAssessorSqft).toLocaleString()} sq ft vs county`);
+  }
+  return flags.length ? flags.slice(0, 3).join(' · ') : null;
+}
+
 function toModel(l) {
   const [street, city, stateZip] = String(l.address ?? l.id).split(',').map((s) => s.trim());
   const zip = (stateZip ?? '').split(' ').pop();
@@ -51,18 +82,36 @@ function toModel(l) {
   const d = l.decision;
   const cut = priceCut(l);
   const hard = l.score.gates?.find((g) => g.mode === 'hard' && g.status === 'fail');
+  const county = validCounty(l);
+  const unfin = unfinishedSqft(county);
+  const el = l.enrichment?.elevation?.value;
+  const sqftText = l.sqft ? `${l.sqft.toLocaleString()} sq ft${unfin >= 200 ? ` (${unfin.toLocaleString()} unfin)` : ''}` : null;
+  const structuralStrip = [
+    l.avgDrive ? `${Math.round(l.avgDrive)}m resorts` : null,
+    el ? `${el.toLocaleString()} ft` : null,
+    l.carry?.monthlyCarryAtAsk ? `~${money(l.carry.monthlyCarryAtAsk)}/mo ${l.carry.hoaMonthly ? 'tax+HOA' : '2nd-home tax'}` : null,
+    county?.exteriorWall ? titleWord(county.exteriorWall) : null,
+  ].filter(Boolean).join(' · ') || null;
+  const caution = l.missingSince
+    ? 'Not showing in the last sweep'
+    : hard ? `Fails a hard check: ${hard.key}` : cardFlags(l, county);
   return {
     id: l.id,
     title: street,
     eyebrow: [city, zip].filter(Boolean).join(' · '),
-    kicker: city ?? 'Salt Lake',
+    kicker: `${city ?? 'Salt Lake'}${l.carry?.unincorporated ? ' · Uninc. SLCo' : ''}`,
     tag: `${l.beds ?? '?'} bd`,
+    swipeKicker: `${city ?? 'Salt Lake'}${l.carry?.unincorporated ? ' · Uninc. SLCo' : ''}`,
+    swipeTag: l.avgDrive ? `${Math.round(l.avgDrive)} min avg` : `${l.beds ?? '?'} bd`,
     priceHtml: `<span class="usd-price">${money(l.price)}</span>${cut ? `<small class="native-price">↓ ${short(cut)} since first seen</small>` : ''}`,
     shortPrice: short(l.price),
-    facts: [`${l.beds ?? '?'} bd`, `${l.baths ?? '?'} ba`, l.sqft ? `${l.sqft.toLocaleString()} sq ft` : null, l.yearBuilt ? `built ${l.yearBuilt}` : null].filter(Boolean).join(' · '),
+    facts: [`${l.beds ?? '?'} bd`, `${l.baths ?? '?'} ba`, sqftText, l.yearBuilt ? `built ${l.yearBuilt}` : null].filter(Boolean).join(' · '),
+    editorial: structuralStrip,
+    swipeSub: structuralStrip,
     pros: p.pros ?? [],
     cons: p.cons ?? [],
-    caution: l.missingSince ? 'Not showing in the last sweep' : hard ? `Fails a hard check: ${hard.key}` : null,
+    caution,
+    swipeCaution: caution,
     badge: p.deal,
     score: { value: l.score.fit, qualified: (l.score.fit ?? 0) >= 70 && !l.score.hardFail, caption: 'Fit' },
     status: d?.decision ?? null,
@@ -254,10 +303,89 @@ function checksSection(l) {
     <p class="check-src">From Salt Lake County Assessor &amp; Auditor records, build year, listing text and public maps (UGS, UGRC, FEMA, state wildfire, EPA). Things to know, not a verdict; none of it changes the fit score.</p></section>`;
 }
 
+const GATE_LABELS = {
+  maxPrice: 'Budget cap',
+  minBeds: 'Min bedrooms',
+  minSqft: 'Size floor',
+  garage: 'Garage',
+  minElevationFt: 'Elevation floor',
+  minFaultDistanceM: 'Fault distance',
+};
+
+function summaryGrid(l, e, county) {
+  const unfin = unfinishedSqft(county);
+  const fin = county?.finishedAssessorSqft;
+  const el = e.elevation?.value;
+  const elFloor = snap?.profile?.gates?.minElevationFt?.value;
+  const drivePairs = Object.entries(e.drive ?? {}).map(([k, v]) => `${v.minutes}m ${k}`).join(' · ');
+  const c = l.carry;
+  const spaceSub = fin && unfin >= 50
+    ? `${fin.toLocaleString()} fin + ${unfin.toLocaleString()} unfin${l.effectiveSqft ? ` · ${l.effectiveSqft.toLocaleString()} eff` : ''}`
+    : `${l.beds ?? '?'} bd · ${l.baths ?? '?'} ba`;
+  const carryMain = c?.monthlyCarryAtAsk !== null && c?.monthlyCarryAtAsk !== undefined
+    ? `${money(c.monthlyCarryAtAsk)}/mo`
+    : l.hoaMonthly ? `${money(l.hoaMonthly)}/mo` : '—';
+  const carrySub = c?.secondHomeTaxAtAsk !== null && c?.secondHomeTaxAtAsk !== undefined
+    ? `${money(c.secondHomeTaxAtAsk)}/yr (${c.ratePct.toFixed(2)}% ${c.taxDistrict})${c.hoaMonthly ? ` + ${money(c.hoaMonthly)} HOA` : ' · $0 HOA'}`
+    : l.hoaMonthly ? 'Listed HOA (tax unverified)' : 'No tax or HOA data';
+  const bonesMain = [l.yearBuilt ?? '?', county?.exteriorWall ? titleWord(county.exteriorWall) : null].filter(Boolean).join(' · ');
+  const bonesSub = [
+    county?.overallCondition ? `${titleWord(county.overallCondition)} cond` : null,
+    county?.effectiveYearBuilt && county.effectiveYearBuilt !== l.yearBuilt ? `eff. ${county.effectiveYearBuilt}` : null,
+    county?.sewer ? `${titleWord(county.sewer)} sewer` : null,
+  ].filter(Boolean).join(' · ') || `${l.beds ?? '?'} bd · ${l.baths ?? '?'} ba`;
+  return `<div class="house-summary">
+    <div class="house-stat"><span>Space</span><b>${l.sqft ? `${esc(l.sqft.toLocaleString())} sq ft` : '?'}</b><small>${esc(spaceSub)}</small></div>
+    <div class="house-stat"><span>Resort drive</span><b>${l.avgDrive ? `${esc(Math.round(l.avgDrive))} min avg` : '?'}</b><small>${esc(drivePairs || 'Free-flow, no traffic')}</small></div>
+    <div class="house-stat"><span>Elevation</span><b>${el ? `${esc(el.toLocaleString())} ft` : '?'}</b><small>${el && elFloor ? esc(el >= elFloor ? `Above ${elFloor.toLocaleString()} ft floor` : `Under ${elFloor.toLocaleString()} ft floor`) : 'USGS elevation'}</small></div>
+    <div class="house-stat"><span>2nd-home carry</span><b>${esc(carryMain)}</b><small>${esc(carrySub)}</small></div>
+    <div class="house-stat"><span>Bones &amp; build</span><b>${esc(bonesMain)}</b><small>${esc(bonesSub)}</small></div>
+    <div class="house-stat"><span>Price &amp; lot</span><b>${l.ppsf ? `$${esc(l.ppsf)}/sf` : '?'}${l.lotSqft ? ` · ${esc((l.lotSqft / 43560).toFixed(2))} ac` : ''}</b><small>${esc([Number.isFinite(l.daysOnMarket) ? `${l.daysOnMarket} days listed` : null, `${l.beds ?? '?'} bd / ${l.baths ?? '?'} ba`].filter(Boolean).join(' · '))}</small></div>
+  </div>`;
+}
+
+function scoreBreakdownSection(l) {
+  const s = l.score ?? {};
+  const sorted = [...(s.evidence ?? [])].sort((a, b) => (b.maxPoints ?? b.weight ?? 0) - (a.maxPoints ?? a.weight ?? 0));
+  const penalty = Number.isFinite(s.softPenalty) ? s.softPenalty : (s.softFails ?? 0) * 8;
+  const eq = Number.isFinite(s.base)
+    ? `Base ${s.base.toFixed(1)} pts${penalty ? ` − ${penalty} soft-check penalty` : ''} = ${s.fit ?? '—'} / 100 · ${s.coverage ?? 0}% evidence. Sorted by factor weight.`
+    : `${s.coverage ?? 0}% of the score has evidence. Weighted by your preferences and past decisions.`;
+  const rows = sorted.map((c) => {
+    const missing = c.value === null || c.value === undefined;
+    const pts = Number.isFinite(c.points) && Number.isFinite(c.maxPoints)
+      ? `${c.points.toFixed(1)} <small>/ ${c.maxPoints.toFixed(1)} pts</small>`
+      : `${esc(c.value ?? '?')} <small>/ 100</small>`;
+    const fact = missing
+      ? 'Missing · scored neutral (50/100)'
+      : `${c.value}/100${c.fact ? ` · ${c.fact}` : ''}`;
+    return `<div class="score-row${missing ? ' missing' : ''}">
+      <div class="score-row-head"><span>${esc(c.label)}</span><b>${pts}</b></div>
+      <span class="track"><span class="fill" data-w="${esc(missing ? 50 : c.value)}"></span></span>
+      <span class="score-fact">${esc(fact)}</span>
+    </div>`;
+  }).join('');
+  const gates = s.gates ?? [];
+  const failed = gates.filter((g) => g.status === 'fail');
+  const unknown = gates.filter((g) => g.status === 'unknown');
+  const passed = gates.filter((g) => g.status === 'pass');
+  const deductions = [...failed, ...unknown].map((g) => {
+    const label = GATE_LABELS[g.key] ?? g.key;
+    const prefix = g.status === 'unknown' ? 'Unchecked' : g.mode === 'hard' ? 'Ruled out' : '−8 pts';
+    return `<p class="score-deduction"><b>${esc(prefix)}</b> · ${esc(label)}${g.detail ? ` (${esc(g.detail)})` : ''} <small>${esc(g.mode)} check</small></p>`;
+  }).join('');
+  const passedText = passed.length ? `<p class="gate-summary">Passed checks: ${passed.map((g) => esc(GATE_LABELS[g.key] ?? g.key)).join(', ')}.</p>` : '';
+  return `<section class="assessment" tabindex="-1"><h3>Why it scores ${esc(s.fit ?? '—')} / 100</h3>
+    <p class="score-eq">${esc(eq)}</p>
+    <div class="score-list">${rows}</div>
+    ${deductions ? `<div class="score-deductions">${deductions}</div>` : ''}
+    ${passedText}</section>`;
+}
+
 function detailSections(m) {
   const l = m.raw;
   const e = l.enrichment ?? {};
-  const county = e.county && !e.county.error && e.county.matched !== false ? e.county : null;
+  const county = validCounty(l);
   const drives = Object.entries(e.drive ?? {}).map(([k, v]) => `<div><dt>${esc(k)}</dt><dd>${esc(v.minutes)} min · ${esc(v.miles)} mi <small>no traffic</small></dd></div>`).join('');
   const maps = l.lat ? `https://www.google.com/maps?q=${l.lat},${l.lng}` : null;
   const assessor = safeUrl(county?.assessorUrl);
@@ -272,35 +400,34 @@ function detailSections(m) {
     ? `<div><dt>County condition</dt><dd>${esc(titleWord(county.overallCondition))}${county.effectiveYearBuilt ? ` <small>eff. yr ${esc(county.effectiveYearBuilt)}</small>` : ''}</dd></div>`
     : '';
   return `<p class="detail-links">${maps ? `<a class="source-link" href="${esc(maps)}" target="_blank" rel="noopener noreferrer">Google Maps ↗</a>` : ''}${assessor ? ` <a class="source-link" href="${esc(assessor)}" target="_blank" rel="noopener noreferrer">SLCo Assessor ↗</a>` : ''}${snap?.hazardPortal ? ` <a class="source-link" href="${esc(snap.hazardPortal)}" target="_blank" rel="noopener noreferrer">UGS hazards portal ↗</a>` : ''}</p>
-    <section><h3>The house</h3><dl class="measurements">
-      <div><dt>Beds / baths</dt><dd>${esc(l.beds ?? '?')} / ${esc(l.baths ?? '?')}</dd></div>
-      <div><dt>Size</dt><dd>${l.sqft ? `${l.sqft.toLocaleString()} sq ft` : '?'}</dd></div>
-      ${countySqftRow}
-      <div><dt>Price per sq ft</dt><dd>${l.ppsf ? `$${l.ppsf}` : '?'}</dd></div>
-      <div><dt>Year built</dt><dd>${esc(l.yearBuilt ?? '?')}</dd></div>
-      <div><dt>Lot</dt><dd>${l.lotSqft ? `${(l.lotSqft / 43560).toFixed(2)} acres` : '?'}</dd></div>
-      <div><dt>Parking</dt><dd>${esc(l.parkingText ?? '?')}</dd></div>
-      ${extRow}
-      ${sewerRow}
-      ${condRow}
-      <div><dt>HOA</dt><dd>${l.hoaMonthly ? `${money(l.hoaMonthly)}/mo` : 'None listed'}</dd></div>
-      <div><dt>Days listed</dt><dd>${esc(l.daysOnMarket ?? '?')}</dd></div>
-    </dl></section>
-    ${carrySection(l, county)}
-    <section><h3>The location</h3><dl class="measurements">
-      <div><dt>Elevation</dt><dd>${e.elevation?.value ? `${e.elevation.value.toLocaleString()} ft` : '?'}</dd></div>
-      <div><dt>Nearest mapped fault</dt><dd>${e.fault?.error ? 'Lookup failed' : e.fault?.withinM ? `Within ${esc(e.fault.withinM)} m` : e.fault ? `None within ${esc(e.fault.beyondM)} m` : '?'}</dd></div>
-      ${hazardRows(e.hazards)}
-      ${trafficRow(e, county)}
-      ${drives}
-    </dl></section>
+    ${summaryGrid(l, e, county)}
+    ${scoreBreakdownSection(l)}
     ${checksSection(l)}
-    ${(l.priceHistory?.length ?? 0) > 1 ? `<section><h3>Price history · our observations</h3><p>${l.priceHistory.map((p) => `${new Date(p.at).toLocaleDateString()}: ${money(p.price)}`).map(esc).join(' → ')}</p></section>` : ''}
-    <section class="assessment" tabindex="-1"><h3>Fit score: ${esc(l.score.fit ?? '—')} / 100</h3><p>${esc(l.score.coverage)}% of the score has evidence. Weighted by your preferences and what you have saved, passed and picked.</p>
-      ${l.score.evidence.map((c) => `<div class="bar"><span>${esc(c.label)}</span><span class="track"><span class="fill" data-w="${esc(c.value ?? 0)}"></span></span><span>${esc(c.value ?? '?')}</span></div>`).join('')}
-      <h3>Checks</h3>${l.score.gates.map((g) => `<p class="gate">${g.status === 'pass' ? '✓' : g.status === 'unknown' ? '?' : g.mode === 'hard' ? '✕' : '!'} ${esc(g.key)}${g.detail ? ` · ${esc(g.detail)}` : ''} <small>${esc(g.mode)}</small></p>`).join('')}</section>
+    ${carrySection(l, county)}
     ${l.leverage?.reasons?.length ? `<section><h3>Negotiating leverage · ${esc(l.leverage.score)}</h3><ul>${l.leverage.reasons.map((r) => `<li>${esc(r)}</li>`).join('')}</ul></section>` : ''}
-    ${l.remarks ? `<section><h3>The listing</h3><p class="remarks">${esc(l.remarks)}</p></section>` : ''}`;
+    ${(l.priceHistory?.length ?? 0) > 1 ? `<section><h3>Price history · our observations</h3><p>${l.priceHistory.map((p) => `${new Date(p.at).toLocaleDateString()}: ${money(p.price)}`).map(esc).join(' → ')}</p></section>` : ''}
+    ${l.remarks ? `<section><h3>The listing</h3><p class="remarks">${esc(l.remarks)}</p></section>` : ''}
+    <details class="spec-drawer"><summary>Full county &amp; hazard record</summary>
+      <dl class="measurements">
+        <div><dt>Beds / baths</dt><dd>${esc(l.beds ?? '?')} / ${esc(l.baths ?? '?')}</dd></div>
+        <div><dt>Listed size</dt><dd>${l.sqft ? `${l.sqft.toLocaleString()} sq ft` : '?'}</dd></div>
+        ${countySqftRow}
+        <div><dt>Price per sq ft</dt><dd>${l.ppsf ? `$${l.ppsf}` : '?'}</dd></div>
+        <div><dt>Year built</dt><dd>${esc(l.yearBuilt ?? '?')}</dd></div>
+        <div><dt>Lot</dt><dd>${l.lotSqft ? `${(l.lotSqft / 43560).toFixed(2)} acres` : '?'}</dd></div>
+        <div><dt>Parking</dt><dd>${esc(l.parkingText ?? '?')}</dd></div>
+        ${extRow}
+        ${sewerRow}
+        ${condRow}
+        <div><dt>HOA</dt><dd>${l.hoaMonthly ? `${money(l.hoaMonthly)}/mo` : 'None listed'}</dd></div>
+        <div><dt>Days listed</dt><dd>${esc(l.daysOnMarket ?? '?')}</dd></div>
+        <div><dt>Elevation</dt><dd>${e.elevation?.value ? `${e.elevation.value.toLocaleString()} ft` : '?'}</dd></div>
+        <div><dt>Nearest mapped fault</dt><dd>${e.fault?.error ? 'Lookup failed' : e.fault?.withinM ? `Within ${esc(e.fault.withinM)} m` : e.fault ? `None within ${esc(e.fault.beyondM)} m` : '?'}</dd></div>
+        ${hazardRows(e.hazards)}
+        ${trafficRow(e, county)}
+        ${drives}
+      </dl>
+    </details>`;
 }
 
 // ---------- preferences and crawl requests (house-specific actions) ----------
@@ -378,6 +505,8 @@ const adapter = {
   caption: 'Salt Lake ski houses',
   noun: ['house', 'houses'],
   photoOpensListing: false,
+  splitSwipeCard: true,
+  swipeMaxPoints: 2,
   defaultLayout: (phone) => (phone ? 'swipe' : 'list'),
   defaultView: 'shortlist',
   views: [
