@@ -26,6 +26,13 @@ export function isAddedThisWeek(row, now = new Date()) {
 }
 
 export function matchesCollectionView(row, view, now = new Date()) {
+  if (view === 'triage') {
+    if (isUnavailable(row, now) || row.status === 'rejected') return false;
+    const verdict = row.normalizedEditorialSummary?.verdict;
+    if (verdict === 'pass') return false;
+    if (row.latestCapture !== true) return false;
+    return verdict === 'recommend' || verdict === 'research' || row.qualified === true || (row.score ?? 0) >= 85;
+  }
   if (view === 'qualified') return row.qualified;
   if (view === 'latest') return row.latestCapture === true;
   if (view === 'stretch') return row.candidate?.provenance?.stretchBudgetCandidate === true;

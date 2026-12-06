@@ -1,7 +1,7 @@
-// Clothing archive adapter: loads the clothing catalog and maps each piece to a card model.
-// Prices, evidence, editorial notes, measurements, checks and filters stay clothing-specific
-// here; layout and the review workflow come from the shared core.
-import { $, esc, formatDate, list, write, request } from './util.js';
+// Clothing archive adapter: purpose-built for secondhand technical/avant-garde clothing.
+// Split swipe card (unobstructed garment photo), 1-tap listing jump, finishable To review
+// queue, fit-range gauges against your measurements, Worth checking, and search requests.
+import { $, esc, formatDate, list, write, request, toast } from './util.js';
 import { evidenceKind, filterCollection, isUnavailable, matchesCollectionView, sortCollection } from './collection.js';
 import { capturedImageUrls, createImageLoader } from './images.js';
 import { originalListingUrl, publicUrl, sourceName } from './listing.js';
@@ -13,12 +13,24 @@ const TO_CORE = { new: null, liked: 'save', watching: 'watch', rejected: 'pass' 
 const FROM_CORE = { save: 'liked', watch: 'watching', pass: 'rejected' };
 const VERDICT_LABEL = { recommend: 'Worth a look', research: 'Research only', pass: 'Not recommended' };
 const DAY = 864e5;
+const HOUR = 36e5;
 let rates = null;
 let byCandidate = new Map();
 let lastCatalog = null;
+let coreRef = null;
 
 const isAuction = (c) => !!c.auction || c.dealEvidence?.saleType === 'auction';
 const deadline = (c) => (c.auction?.endsAt ? new Date(c.auction.endsAt).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZoneName: 'short' }) : 'Deadline not confirmed');
+
+function auctionCountdown(c) {
+  const ms = Date.parse(c.auction?.endsAt);
+  if (!Number.isFinite(ms)) return null;
+  const rem = ms - Date.now();
+  if (rem <= 0 || rem > 72 * HOUR) return null;
+  if (rem < HOUR) return `${Math.max(1, Math.round(rem / 6e4))}m left`;
+  if (rem < 24 * HOUR) return `${Math.round(rem / HOUR)}h left`;
+  return `${Math.round(rem / DAY)}d left`;
+}
 
 function price(c) {
   const p = usdPrice(c, rates);
@@ -102,7 +114,10 @@ const cleanListTerms = (s) => afterColon(s)
 function cardBadge(r) {
   const c = r.candidate;
   const e = r.normalizedEditorialSummary;
-  if (isAuction(c)) return { text: 'Auction', cls: '' };
+  if (isAuction(c)) {
+    const cd = auctionCountdown(c);
+    return { text: cd ? `Auction · ${cd}` : 'Auction', cls: '' };
+  }
   if (c.collection?.change === 'price-drop') return { text: 'Price drop', cls: '' };
   if (e?.verdict === 'recommend') return { text: 'Worth a look', cls: '' };
   if (r.deal?.label && r.deal.label !== 'unknown' && r.deal.adjustment > 0) return { text: r.deal.label, cls: '' };
@@ -112,7 +127,7 @@ function cardBadge(r) {
 }
 
 /**
- * Human-scannable pros and cons with real numbers, matching Houses' card voice.
+ * Human-scannable pros and cons with real numbers, matching Fieldnotes' card voice.
  * Raw scoring strings stay available in Details under "All scoring signals".
  */
 function scannablePoints(r) {
@@ -141,6 +156,9 @@ function scannablePoints(r) {
   if (isBlack && terms.length) addPro(`Black · ${terms.join(', ')}`, 82);
   else if (terms.length) addPro(terms.join(', '), 74);
   else if (isBlack) addPro('All black', 60);
+
+  const alternates = (c.alternateListings ?? []).filter((a) => publicUrl(a.url));
+  if (alternates.length) addPro(`Also on ${alternates.map((a) => sourceName(a)).slice(0, 2).join(', ')}`, 78);
 
   if (findR('similar to favorite owned piece')) addPro('Similar to a favorite piece', 76);
   else if (findR('similar to saved piece')) addPro('Similar to a saved piece', 70);
@@ -183,7 +201,7 @@ function scannablePoints(r) {
   return { pros: top(pros), cons: top(cons) };
 }
 
-/** First sentence of an editorial rationale, so list cards stay lean like Houses. */
+/** First sentence of an editorial rationale, so list cards stay lean. */
 function shortEditorial(e) {
   if (!e?.rationale || e.verdict === 'pass') return null;
   const text = String(e.rationale).trim();
@@ -191,63 +209,47 @@ function shortEditorial(e) {
   return cut ? cut[1] : text;
 }
 
-/** Structured 0–100 score bars derived from existing scoring signals (no re-crawl needed). */
-function scoreBreakdown(r) {
-  const c = r.candidate;
-  const reasons = r.reasons ?? [];
-  const cautions = r.cautions ?? [];
-  const hasR = (re) => reasons.some((s) => re.test(s));
-  const hasC = (re) => cautions.some((s) => re.test(s));
-  const clamp = (n) => Math.max(0, Math.min(100, Math.round(n)));
+/**
+ * Visual fit-range gauges comparing captured garment measurements to your profile targets.
+ * Uses data-start / data-end / data-pos (hydrated in app.js) so strict CSP stays clean.
+ */
+function fitTargets() {
+  const p = lastCatalog?.profile?.person ?? {};
+  const chest = Number.isFinite(p.chestInches) ? p.chestInches : 38;
+  const waistMin = Number.isFinite(p.waistInches?.min) ? p.waistInches.min : 28;
+  const waistMax = Number.isFinite(p.waistInches?.max) ? p.waistInches.max : 30;
+  return {
+    chestInches: { label: 'Chest · flat pit-to-pit', targetMin: chest / 2 + 1, targetMax: chest / 2 + 4, scaleMin: chest / 2 - 2, scaleMax: chest / 2 + 7 },
+    waistInches: { label: 'Waist · circumference', targetMin: waistMin, targetMax: waistMax, scaleMin: waistMin - 3, scaleMax: waistMax + 4 },
+    shoulderInches: { label: 'Shoulder width', targetMin: 16, targetMax: 19, scaleMin: 15, scaleMax: 22 },
+    hemInches: { label: 'Hem · flat width', targetMin: 5.5, targetMax: 8.75, scaleMin: 5, scaleMax: 11 },
+    thighInches: { label: 'Thigh · flat width', targetMin: 10, targetMax: 13.25, scaleMin: 9.5, scaleMax: 15.5 },
+    kneeInches: { label: 'Knee · flat width', targetMin: 7.5, targetMax: 10.75, scaleMin: 7, scaleMax: 13 },
+    riseInches: { label: 'Rise', targetMin: 9.5, targetMax: 13.25, scaleMin: 8.5, scaleMax: 16 },
+  };
+}
 
-  let brand = hasR(/^top-priority target:/i) ? 100 : hasR(/^brand match:/i) ? 82 : 45;
-  if (hasR(/^similar to (favorite|saved)/i)) brand = Math.min(100, brand + 12);
-  if (hasC(/^already own similar/i)) brand -= 55;
-  if (hasC(/brand caveat/i)) brand -= 25;
-
-  let style = 55;
-  if (hasR(/^(preferred color|visual color):/i)) style += 20;
-  if (hasR(/^(style terms|visual style):/i)) style += 15;
-  if (hasR(/^(quality terms|visual materials):/i)) style += 12;
-  if (hasC(/color may miss/i)) style -= 35;
-  if (hasC(/avoid terms/i)) style -= 35;
-  if (hasC(/style caveat/i)) style -= 20;
-
-  let fit = null;
-  if (hasMeasurements(c) || c.size) {
-    fit = 55;
-    if (hasR(/^(chest ease looks wearable|waist measurement likely fits)/i)) fit += 35;
-    if (hasR(/^tagged size looks plausible/i)) fit += 15;
-    if (hasC(/^(chest ease needs review|waist may not fit)/i)) fit -= 35;
-    if (hasC(/^tagged size needs review/i)) fit -= 25;
-    if (r.filterReason === 'Insufficient garment chest ease') fit -= 40;
+function fitSection(c) {
+  const m = c.measurements ?? {};
+  const entries = Object.entries(m).filter(([, v]) => Number.isFinite(v));
+  if (!entries.length) return '<section><h3>The fit</h3><p class="check-none">No measurements captured. Confirm flat chest/waist and length with the seller.</p></section>';
+  const targets = fitTargets();
+  const gauges = [];
+  const other = [];
+  for (const [k, v] of entries) {
+    const t = targets[k];
+    if (!t) { other.push([k, v]); continue; }
+    const pct = (x) => Math.max(0, Math.min(100, Math.round(((x - t.scaleMin) / (t.scaleMax - t.scaleMin)) * 100)));
+    const inside = v >= t.targetMin && v <= t.targetMax;
+    const status = inside ? 'In target' : v < t.targetMin ? 'Snug' : 'Roomy';
+    gauges.push(`<div class="fit-gauge">
+      <div class="fit-gauge-head"><span>${esc(t.label)}</span><b>${v}″ <small>${(v * 2.54).toFixed(1)} cm</small> · <em class="${inside ? 'ok' : 'warn'}">${status}</em></b></div>
+      <div class="fit-scale"><span class="fit-band" data-start="${pct(t.targetMin)}" data-end="${pct(t.targetMax)}"></span><span class="fit-dot ${inside ? 'ok' : 'warn'}" data-pos="${pct(v)}"></span></div>
+      <div class="fit-range-note">Target ${Number(t.targetMin.toFixed(1))}–${Number(t.targetMax.toFixed(1))}″</div>
+    </div>`);
   }
-
-  let cond = null;
-  const sc = shortCondition(c.condition);
-  if (sc || hasR(/condition looks clean/i) || hasC(/condition/i)) {
-    cond = sc === 'New / unused' ? 96 : sc === 'Like new' ? 90 : sc === 'Good used' ? 76 : sc === 'Shows wear' ? 48 : sc === 'Damage noted' ? 25 : 65;
-    if (hasR(/condition looks clean/i)) cond = Math.max(cond, 85);
-    if (hasC(/serious condition concern/i)) cond = Math.min(cond, 25);
-    else if (hasC(/condition concern|condition needs review/i)) cond -= 25;
-  }
-
-  let value = null;
-  if (hasR(/^under max price/i) || hasC(/^(over max price|full-price)/i) || c.collection?.change === 'price-drop' || Number.isFinite(r.deal?.score)) {
-    value = Number.isFinite(r.deal?.score) ? r.deal.score : 65;
-    if (hasR(/^under max price/i)) value = Math.max(value, 78);
-    if (c.collection?.change === 'price-drop') value += 14;
-    if (hasC(/^over max price/i)) value = Math.min(value, 32);
-    if (hasC(/^full-price new retail/i)) value -= 35;
-  }
-
-  return [
-    { label: 'Brand & target', value: clamp(brand) },
-    { label: 'Style & color', value: clamp(style) },
-    { label: 'Fit & sizing', value: fit === null ? null : clamp(fit) },
-    { label: 'Condition', value: cond === null ? null : clamp(cond) },
-    { label: 'Price & value', value: value === null ? null : clamp(value) },
-  ];
+  const rows = other.map(([k, v]) => `<div><dt>${esc(measurementLabels[k] ?? k)}</dt><dd>${v}″ <small>${(v * 2.54).toFixed(1)} cm</small></dd></div>`).join('');
+  return `<section><h3>The fit</h3>${gauges.length ? `<div class="fit-gauges">${gauges.join('')}</div>` : ''}${rows ? `<dl class="measurements">${rows}</dl>` : ''}</section>`;
 }
 
 function gateChecks(r) {
@@ -284,7 +286,7 @@ const EVERY_IMPORT = [
   { title: 'Check membrane & seam tape on older shells', detail: 'GORE-TEX delamination and peeling seam tape rarely show in wide hanger shots; inspect interior photos or ask the seller.' },
 ];
 
-/** Awareness checklist for Details — exact same .checks UX as Houses. */
+/** Awareness checklist for Details — priority checks up front, routine notes folded away. */
 function checksSection(r) {
   const c = r.candidate;
   const e = r.normalizedEditorialSummary;
@@ -301,7 +303,7 @@ function checksSection(r) {
   else addNote('Item-page stock checked', `Captured ${formatDate(c.availabilityCheckedAt)}. Still confirm live availability before purchasing.`, true);
 
   if (!hasMeasurements(c)) addLook('No garment measurements captured', 'Ask the seller for flat chest/waist and length before buying, especially across Japanese and EU sizing.');
-  else addNote('Garment measurements captured', 'Compare the flat measurements above against your best-fitting pieces.', true);
+  else addNote('Garment measurements captured', 'Compare the fit gauges above against your best-fitting pieces.', true);
 
   for (const caution of r.cautions ?? []) {
     if (/^chest ease needs review/i.test(caution)) addLook('Check chest ease', afterColon(caution));
@@ -406,16 +408,16 @@ function detailSections(m) {
   const e = r.normalizedEditorialSummary;
   const verdict = e ? VERDICT_LABEL[e.verdict] : null;
   const condShort = shortCondition(c.condition);
-  const bars = scoreBreakdown(r);
   const gates = gateChecks(r);
   const allSignals = [...(r.reasons ?? []), ...(r.cautions ?? [])];
   const links = [
     proxy && proxy !== publicUrl(c.url) ? `<a class="source-link" href="${esc(proxy)}" target="_blank" rel="noopener noreferrer">View via FromJapan ↗</a>` : '',
-    ...alternates.map((a) => `<a class="source-link" href="${esc(publicUrl(a.url))}" target="_blank" rel="noopener noreferrer">${esc(a.source)} ↗</a>`),
+    ...alternates.map((a) => `<a class="source-link" href="${esc(publicUrl(a.url))}" target="_blank" rel="noopener noreferrer">Also on ${esc(sourceName(a))} ↗</a>`),
   ].filter(Boolean);
   return `${links.length ? `<p class="detail-links">${links.join(' ')}</p>` : ''}
     ${e ? `<section class="editorial-note"><h3>${esc(verdict)}</h3><p>${esc(e.rationale)}</p>${e.valueAssessment ? `<p>${esc(e.valueAssessment)}</p>` : ''}</section>` : ''}
     ${isAuction(c) ? `<section><h3>Auction details</h3><div class="auction-cost">Reported bid: ${priceAmount(c.auction?.currentBidJpy)}</div><p>Not a purchase price. Ends: ${esc(deadline(c))}. ${Number.isInteger(c.auction?.bidCount) ? `${c.auction.bidCount} bids reported.` : 'Bid count unknown.'}</p><div class="auction-cost">Buy now: ${priceAmount(c.auction?.buyNowPriceJpy)}</div></section>` : ''}
+    ${fitSection(c)}
     <section><h3>The piece</h3><dl class="measurements">
       <div><dt>Brand</dt><dd>${esc(c.brand)}</dd></div>
       <div><dt>Tagged size</dt><dd>${esc(c.size || '?')}</dd></div>
@@ -424,10 +426,8 @@ function detailSections(m) {
       <div><dt>Deal quality</dt><dd>${esc(r.deal.label)}</dd></div>
       <div><dt>Captured check</dt><dd>${esc(formatDate(c.availabilityCheckedAt))}</dd></div>
     </dl>${c.condition && c.condition !== condShort ? `<p class="remarks">${esc(c.condition)}</p>` : ''}</section>
-    <section><h3>The fit</h3><dl class="measurements">${Object.entries(c.measurements ?? {}).filter(([, v]) => Number.isFinite(v)).map(([k, v]) => `<div><dt>${esc(measurementLabels[k] ?? k)}</dt><dd>${v}″ <small>${(v * 2.54).toFixed(1)} cm</small></dd></div>`).join('') || '<p>No measurements captured.</p>'}</dl></section>
     ${checksSection(r)}
     <section class="assessment" tabindex="-1"><h3>Match score: ${r.score} / 100</h3><p>Heuristic evidence score, not an editorial recommendation or fit guarantee. Deal adjustment: ${r.deal.adjustment > 0 ? '+' : ''}${r.deal.adjustment} · rank ${r.rankScore}.</p>
-      ${bars.map((b) => `<div class="bar"><span>${esc(b.label)}</span><span class="track"><span class="fill" data-w="${esc(b.value ?? 0)}"></span></span><span>${esc(b.value ?? '?')}</span></div>`).join('')}
       <h3>Checks</h3>${gates.map((g) => `<p class="gate">${g.status === 'pass' ? '✓' : g.status === 'unknown' ? '?' : g.mode === 'hard' ? '✕' : '!'} ${esc(g.key)}${g.detail ? ` · ${esc(g.detail)}` : ''} <small>${esc(g.mode)}</small></p>`).join('')}
       ${allSignals.length ? `<details class="check-more"><summary>All scoring signals (${allSignals.length})</summary>${r.reasons?.length ? `<h4>Positive signals</h4>${list(r.reasons)}` : ''}${r.cautions?.length ? `<h4>Concerns</h4>${list(r.cautions)}` : ''}</details>` : ''}</section>
     <section><h3>Price & costs</h3><div class="cost-summary"><span>${r.deal.costCompleteness === 'listing-only' ? 'Listing price' : 'Captured cost estimate'}</span>${r.deal.costCompleteness === 'listing-only' ? price(c) : priceAmount(r.deal.estimatedTotalCostJpy)}</div><p class="fine-print">${esc(currencyNote())}</p></section>
@@ -445,19 +445,48 @@ function openProfileSheet() {
   if (!d) return;
   const p = d.profile?.person ?? {};
   const latest = d.items.filter((r) => r.latestCapture && !isUnavailable(r));
+  const pending = (d.crawlRequests ?? []).filter((x) => x.status === 'pending');
   const coverage = coverageText(d.crawl);
   $('#sheet-content').innerHTML = `<div class="sheet-body"><p class="eyebrow">Clothing archive</p><h2>Fit & crawl</h2>
-    <h3>Your measurements</h3>
+    <h3>Your fit targets</h3>
     <dl class="measurements">
-      <div><dt>Chest</dt><dd>${esc(p.chestInches ?? '—')}″</dd></div>
+      <div><dt>Chest (body / flat garment)</dt><dd>${esc(p.chestInches ?? '—')}″ · ${Number.isFinite(p.chestInches) ? `${p.chestInches / 2 + 1}–${p.chestInches / 2 + 4}″ flat` : '—'}</dd></div>
       <div><dt>Waist</dt><dd>${esc(p.waistInches?.min ?? '—')}–${esc(p.waistInches?.max ?? '—')}″</dd></div>
       <div><dt>Top sizes</dt><dd>${esc((p.topSizes ?? []).join(' / ') || 'Unspecified')}</dd></div>
     </dl>
-    ${d.crawl ? `<h3>Latest crawl</h3><p class="remarks">${esc(formatDate(d.crawl.startedAt))} · ${latest.length} active pieces · ${latest.filter((r) => r.qualified).length} shortlist · ${latest.filter((r) => r.normalizedEditorialSummary?.verdict === 'recommend').length} editorial picks · ${latest.filter((r) => isAuction(r.candidate)).length} auction leads.</p>` : ''}
+    ${d.crawl ? `<h3>Latest crawl</h3><p class="remarks">${esc(formatDate(d.crawl.startedAt))} · ${latest.length} active pieces · ${latest.filter((r) => r.normalizedEditorialSummary?.verdict === 'recommend').length} worth a look · ${latest.filter((r) => r.qualified).length} shortlist · ${latest.filter((r) => isAuction(r.candidate)).length} auction leads.</p>` : ''}
+    ${pending.length ? `<h3>Queued search requests (${pending.length})</h3><ul>${pending.map((x) => `<li>${esc(x.note || x.brands?.join(', '))}${x.maxUsd ? ` · under $${esc(x.maxUsd)}` : ''}</li>`).join('')}</ul>` : ''}
     ${coverage ? `<h3>Source coverage and gaps</h3><div class="sheet-coverage">${coverage}</div>` : ''}
     <p class="fine-print">${esc(currencyNote())}</p></div>`;
   $('#sheet').showModal();
 }
+
+function openSearchRequestSheet() {
+  $('#sheet-content').innerHTML = `<form id="clothing-search-form" class="sheet-body"><p class="eyebrow">Next crawl</p><h2>Request a search</h2>
+    <p class="fine-print">Queued for the next clothing crawl run and pulled down on sync. Tell it what model, silhouette, or price ceiling to chase.</p>
+    <label for="search-req-note">What should it look for?</label><textarea id="search-req-note" rows="3" maxlength="1000" placeholder="e.g. black Tilak Noshaq S under $250, or tapered Schoeller pants in 29"></textarea>
+    <label for="search-req-brands">Brands · optional</label><input id="search-req-brands" placeholder="Tilak, Devoa, Enfin Leve">
+    <label for="search-req-max">Max price · USD · optional</label><input id="search-req-max" type="number" min="1" max="50000" step="1" placeholder="Any">
+    <div class="row end"><button class="primary" id="clothing-search-submit" type="button">Queue search</button></div></form>`;
+  $('#sheet').showModal();
+}
+
+async function submitSearchRequest() {
+  const note = ($('#search-req-note')?.value ?? '').trim();
+  const brands = ($('#search-req-brands')?.value ?? '').split(',').map((s) => s.trim()).filter(Boolean);
+  const maxUsd = ($('#search-req-max')?.value ?? '').trim();
+  if (!note && !brands.length) return toast('Describe what to look for or name a brand.');
+  await write('/fieldnotes/api/crawl-request', { note, brands, ...(maxUsd ? { maxUsd: Number(maxUsd) } : {}) });
+  $('#sheet').close();
+  toast('Search queued for the next crawl.');
+  if (coreRef) await coreRef.load();
+}
+
+document.addEventListener('click', (e) => {
+  const el = e.target.closest('button');
+  if (!el || !el.closest('#sheet')) return;
+  if (el.id === 'clothing-search-submit') submitSearchRequest().catch((err) => toast(err.message));
+});
 
 // Filter bar (clothing only): brand, size, source, price ceiling, score, stock, evidence.
 const BAR_IDS = ['search', 'brand', 'size', 'source', 'budget', 'min-score', 'stock', 'evidence'];
@@ -518,25 +547,28 @@ const adapter = {
   title: 'Clothing archive',
   caption: 'Your clothing archive',
   noun: ['piece', 'pieces'],
-  photoOpensListing: false, // photo and title open details; the listing link stays on the card
+  photoOpensListing: false,
+  splitSwipeCard: true, // unobstructed garment photo above a solid info strip
+  quickOpen: true, // 1-tap open listing in swipe bar & post-save sheet
   defaultLayout: (phone) => (phone ? 'swipe' : 'list'),
   swipeMaxPoints: 2,
   cardMaxPoints: 2,
   legacySortKey: 'fieldnotes.sort.v2',
-  defaultView: 'latest',
+  defaultView: 'triage',
   views: [
-    { id: 'latest', title: 'Latest crawl', description: 'New and revisited pieces from the last search. Check each stock label before buying.' },
-    { id: 'all', title: 'All discoveries', description: 'Captured listings, including those below your match threshold.' },
-    { id: 'qualified', title: 'Shopping shortlist', description: 'Reviewed pieces that meet your fit, style and current stock requirements.' },
-    { id: 'liked', title: 'Saved pieces', description: 'Listings you saved for later.' },
-    { id: 'watching', title: 'Watchlist', description: 'Listings to revisit. Price and stock updates are manual.' },
-    { id: 'stretch', title: 'Exceptional Acronym', description: 'Selected secondhand Acronym above your ¥90,000 routine ceiling. These are stretch-budget research, not purchase recommendations; confirm fit, condition and total cost.', group: 'more' },
-    { id: 'auctions', title: 'Auction watch', description: 'Auction leads, with current bids kept separate from fixed prices. Ended auctions are hidden automatically; confirm the live bid and deadline at the source.', group: 'more' },
+    { id: 'triage', title: 'To review', description: 'Editorial picks, research leads, and top-scoring captures from the latest crawl — hiding passes so you can finish the queue.' },
+    { id: 'latest', title: 'Latest crawl', description: 'Everything captured in the last search, including lower-scoring leads and passes.' },
+    { id: 'liked', title: 'Saved', description: 'Pieces you saved for later.' },
+    { id: 'watching', title: 'Watchlist', description: 'Pieces to revisit for price drops or auction ends.' },
+    { id: 'qualified', title: 'Shortlist', description: 'Pieces that pass every fit, style, editorial, and stock gate.' },
+    { id: 'all', title: 'All discoveries', description: 'Every captured listing across crawls, including older and lower-scoring pieces.', group: 'more' },
+    { id: 'stretch', title: 'Exceptional Acronym', description: 'Selected secondhand Acronym above your ¥90,000 routine ceiling. Stretch-budget research, not purchase recommendations.', group: 'more' },
+    { id: 'auctions', title: 'Auction watch', description: 'Auction leads, with current bids kept separate from fixed prices. Ended auctions hide automatically.', group: 'more' },
     { id: 'added', title: 'Added this week', description: 'Listings first seen in the last seven days.', group: 'more' },
     { id: 'drops', title: 'Price drops', description: 'Listings whose captured collection change is a price drop.', group: 'more' },
     { id: 'review', title: 'Needs checking', description: 'Listings marked for review.', group: 'more' },
     { id: 'rejected', title: 'Passed', description: 'Listings you passed on. You can reset any decision.', group: 'more' },
-    { id: 'unavailable', title: 'Unavailable', description: 'Listings reported unavailable or unavailable by the search index.', group: 'more' },
+    { id: 'unavailable', title: 'Unavailable', description: 'Listings reported unavailable or sold.', group: 'more' },
   ],
   defaultSort: 'rank',
   sorts: [
@@ -551,7 +583,8 @@ const adapter = {
   ],
   filterBar,
   actions: [
-    { id: 'profile', label: 'Fit & crawl', run: () => openProfileSheet() },
+    { id: 'search-request', label: 'Request a search', run: (core) => { coreRef = core; openSearchRequestSheet(); } },
+    { id: 'profile', label: 'Fit & crawl', run: (core) => { coreRef = core; openProfileSheet(); } },
   ],
 
   async load() {
@@ -560,10 +593,19 @@ const adapter = {
     rates = data.exchangeRates ?? null;
     byCandidate = new Map(data.items.map((r) => [r.candidate.id, r.candidate]));
     const p = data.profile?.person ?? {};
+    const pendingCount = (data.crawlRequests ?? []).filter((x) => x.status === 'pending').length;
     const sidebar = [{ title: 'Your measurements', text: `${p.chestInches ?? '—'}″ chest · ${p.waistInches?.min ?? '—'}–${p.waistInches?.max ?? '—'}″ waist. Tops ${(p.topSizes ?? []).join(' / ') || 'unspecified'}.` }];
     if (data.crawl) {
       const latest = data.items.filter((r) => r.latestCapture && !isUnavailable(r));
-      sidebar.push({ title: 'Latest crawl', text: `${formatDate(data.crawl.startedAt)} · ${latest.length} visible pieces · ${latest.filter((r) => r.qualified).length} shortlist · ${latest.filter((r) => isAuction(r.candidate)).length} auction leads.` });
+      sidebar.push({
+        title: 'Latest crawl',
+        text: [
+          formatDate(data.crawl.startedAt),
+          `${latest.length} active`,
+          `${latest.filter((r) => r.normalizedEditorialSummary?.verdict === 'recommend').length} worth a look`,
+          pendingCount ? `${pendingCount} search queued` : null,
+        ].filter(Boolean).join(' · '),
+      });
     }
     const rateSource = publicUrl(data.exchangeRates?.source);
     const coverage = coverageText(data.crawl);
