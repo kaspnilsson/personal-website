@@ -148,13 +148,13 @@ export function initDeck(core) {
 
   function attach(card) {
     if (!card) return;
-    let sx = 0; let sy = 0; let dx = 0; let dy = 0; let dragging = false; let moved = false; let pid = null;
+    let sx = 0; let sy = 0; let dx = 0; let dy = 0; let dragging = false; let moved = false; let startedInInfo = false; let pid = null;
     const stamps = { save: $('.s-save', card), pass: $('.s-pass', card), watch: $('.s-watch', card) };
     const reset = () => { card.style.transform = ''; for (const s of Object.values(stamps)) s.style.opacity = 0; };
     // One pointer per gesture: a second finger neither restarts nor ends the drag.
     card.addEventListener('pointerdown', (e) => {
       if (e.button !== 0 || dragging || !e.isPrimary) return;
-      dragging = true; moved = false; pid = e.pointerId; sx = e.clientX; sy = e.clientY; dx = 0; dy = 0;
+      dragging = true; moved = false; startedInInfo = !!e.target.closest('.swipe-info'); pid = e.pointerId; sx = e.clientX; sy = e.clientY; dx = 0; dy = 0;
       try { card.setPointerCapture(e.pointerId); } catch { /* pointer already gone */ }
       card.classList.add('dragging');
     });
@@ -174,9 +174,10 @@ export function initDeck(core) {
       if (d) return fly(card, d, dx, dy);
       reset();
       if (moved) return;
-      // Split cards: tapping the info strip always opens details; tapping photo edges flips photos.
+      // Split cards: tapping anywhere on the info strip (even left/right thirds) opens details;
+      // tapping the left or right third of the photo flips slides.
       const m = byId(card.dataset.id);
-      if (card.classList.contains('split') && e.target.closest('.swipe-info')) return core.detail(card.dataset.id);
+      if (card.classList.contains('split') && startedInInfo) return core.detail(card.dataset.id);
       const box = card.getBoundingClientRect();
       const x = (e.clientX - box.left) / box.width;
       if (m?.photoCount > 1 && (x < 0.3 || x > 0.7)) return flipPhoto(card, m, x < 0.3 ? -1 : 1);
