@@ -7,6 +7,7 @@ const API = '/fieldnotes/houses/api';
 const img = (u) => `/fieldnotes/houses/img?u=${encodeURIComponent(u)}`;
 const money = (n) => (Number.isFinite(n) ? `$${Math.round(n).toLocaleString()}` : '—');
 const short = (n) => (Number.isFinite(n) ? `$${Math.round(n / 1000)}k` : '—');
+const titleWord = (s) => String(s ?? '').toLowerCase().replace(/\b[a-z]/g, (c) => c.toUpperCase()).replace(/-/g, ' ');
 const DAY = 864e5;
 const safeUrl = (v) => { try { const u = new URL(v); return ['http:', 'https:'].includes(u.protocol) && !u.username && !u.password ? u.href : ''; } catch { return ''; } };
 let snap = null; // the normalized response, for preferences and status
@@ -71,7 +72,11 @@ function toModel(l) {
     source: 'Redfin',
     photoCount: (l.photos ?? []).length + (hasRoutes(l) ? 1 : 0), // + the location slide
     coords: Number.isFinite(l.lat) && Number.isFinite(l.lng) ? { lat: l.lat, lng: l.lng } : null,
-    pills: [`${l.score.coverage}% evidence`, Number.isFinite(l.daysOnMarket) ? `${l.daysOnMarket} days listed` : null].filter(Boolean),
+    pills: [
+      `${l.score.coverage}% evidence`,
+      Number.isFinite(l.daysOnMarket) ? `${l.daysOnMarket} days listed` : null,
+      l.carry?.monthlyCarryAtAsk ? `est. ${money(l.carry.monthlyCarryAtAsk)}/mo 2nd-home tax${l.carry.hoaMonthly ? ' + HOA' : ''}` : null,
+    ].filter(Boolean),
     tileMeta: l.avgDrive ? `${Math.round(l.avgDrive)} min` : '',
     dim: d?.decision === 'pass' || l.score.hardFail || !!l.missingSince,
     raw: l,
@@ -178,9 +183,58 @@ function hazardRows(h) {
   const flood = !h.flood ? unknown : h.flood.zone ? `Zone ${h.flood.zone}${level}` : 'Not mapped';
   const fire = { inside: 'Inside high-risk zone', near: 'Within 250 m', outside: 'Outside' }[h.wildfire] ?? unknown;
   const rupture = h.ruptureZone === true ? 'Inside' : h.ruptureZone === false ? 'Outside' : unknown;
+  const liqMap = { 'very-low': 'Very low', low: 'Low', moderate: 'Moderate', high: 'High', none: 'Not mapped' };
+  const liqRow = h.liquefaction !== undefined
+    ? `<div><dt>Liquefaction</dt><dd>${esc(!h.liquefaction ? unknown : `${liqMap[h.liquefaction.level] ?? h.liquefaction.raw ?? unknown}${h.liquefaction.studyRequired && (h.liquefaction.level === 'high' || h.liquefaction.level === 'moderate') ? ' (study req.)' : ''}`)}</dd></div>`
+    : '';
+  let slopeRow = '';
+  if (h.landslide !== undefined || h.debrisFlow !== undefined) {
+    let slopeText;
+    if (!h.landslide && !h.debrisFlow) slopeText = unknown;
+    else {
+      const hits = [];
+      if (h.landslide?.inside) hits.push('Inside landslide polygon');
+      if (h.debrisFlow?.near) hits.push(`Debris-flow path ≤${h.debrisFlow.withinM ?? 50} m`);
+      slopeText = hits.length ? hits.join(' · ') : (!h.landslide || !h.debrisFlow ? 'Partial lookup' : 'None mapped');
+    }
+    slopeRow = `<div><dt>Landslide / debris</dt><dd>${esc(slopeText)}</dd></div>`;
+  }
   return `<div><dt>Fault-rupture zone</dt><dd>${esc(rupture)}</dd></div>
+      ${liqRow}
+      ${slopeRow}
       <div><dt>FEMA flood zone</dt><dd>${esc(flood)}</dd></div>
       <div><dt>State wildfire zone</dt><dd>${esc(fire)}</dd></div>`;
+}
+
+function trafficRow(e, county) {
+  const t = e.traffic;
+  if (!t && !county?.traffic) return '';
+  if (t?.error && !county?.traffic) return '<div><dt>Nearby traffic</dt><dd>Lookup failed</dd></div>';
+  const top = t && !t.error && Array.isArray(t.roads) ? t.roads[0] : null;
+  const countyNote = county?.traffic
+    ? `${titleWord(county.traffic)}${county.trafficInfluence && !/typical/i.test(county.trafficInfluence) ? ` · ${county.trafficInfluence.toLowerCase()}` : ''}`
+    : '';
+  if (top) {
+    const stat = top.aadt ? `${top.aadt.toLocaleString()}/day` : top.speed ? `${top.speed} mph` : top.fclass ?? 'busy road';
+    return `<div><dt>Nearby traffic</dt><dd>${esc(top.name)} <small>${esc(stat)} · ≤${esc(top.withinM)} m${countyNote ? ` · County: ${esc(countyNote)}` : ''}</small></dd></div>`;
+  }
+  if (countyNote) return `<div><dt>Street traffic</dt><dd>${esc(countyNote)} <small>County Assessor</small></dd></div>`;
+  return '<div><dt>Nearby traffic</dt><dd>Quiet <small>No major roads within 85 m</small></dd></div>';
+}
+
+function carrySection(l, county) {
+  const c = l.carry;
+  if (!c) return '';
+  const taxYear = county?.taxYear ?? c.year ?? 2026;
+  const distMeta = c.unincorporated ? 'Unincorporated SLCo' : c.jurisdiction ?? '';
+  return `<section><h3>Estimated carry · second home</h3><dl class="measurements">
+      ${c.taxDistrict ? `<div><dt>Tax district</dt><dd>${esc(c.taxDistrict)}${Number.isFinite(c.ratePct) ? ` · ${esc(c.ratePct.toFixed(2))}%` : ''}${distMeta ? ` <small>${esc(distMeta)}</small>` : ''}</dd></div>` : ''}
+      ${c.secondHomeTaxAtAsk !== null ? `<div><dt>2nd-home tax (ask)</dt><dd>${esc(money(c.secondHomeTaxAtAsk))}/yr <small>${esc(money(c.monthlyTaxAtAsk))}/mo · 100% taxable</small></dd></div>` : ''}
+      ${c.assessedMarketValue !== null ? `<div><dt>${esc(taxYear)} county value</dt><dd>${esc(money(c.assessedMarketValue))}${c.secondHomeTaxAtAssessed !== null ? ` <small>2nd-home ${esc(money(c.secondHomeTaxAtAssessed))}/yr${c.primaryTaxAtAssessed !== null ? ` vs seller primary ~${esc(money(c.primaryTaxAtAssessed))}/yr` : ''}</small>` : ''}</dd></div>` : ''}
+      <div><dt>HOA</dt><dd>${c.hoaMonthly ? `${esc(money(c.hoaMonthly))}/mo <small>${esc(money(c.hoaAnnual))}/yr</small>` : 'None listed'}</dd></div>
+      ${c.monthlyCarryAtAsk !== null ? `<div><dt>Known fixed carry</dt><dd>${esc(money(c.monthlyCarryAtAsk))}/mo <small>${esc(money(c.annualCarryAtAsk))}/yr · tax + HOA only</small></dd></div>` : ''}
+    </dl>
+    <p class="check-src">Utah limits its 45% residential exemption to primary residences. Certified ${esc(c.year ?? 2026)} Salt Lake County rates; excludes insurance, earthquake coverage, utilities and maintenance.</p></section>`;
 }
 
 function checksSection(l) {
@@ -197,29 +251,47 @@ function checksSection(l) {
       ${rest.length ? `<ul class="check-list">${rest.map(item).join('')}</ul>` : ''}
       ${every.length ? `<h4>Every Salt Lake house</h4><ul class="check-list">${every.map((c) => item({ ...c, level: 'note' })).join('')}</ul>` : ''}
     </details>` : ''}
-    <p class="check-src">From the build year, the listing text and public maps (UGS, FEMA, the state wildfire map, EPA). Things to know, not a verdict; none of it changes the fit score.</p></section>`;
+    <p class="check-src">From Salt Lake County Assessor &amp; Auditor records, build year, listing text and public maps (UGS, UGRC, FEMA, state wildfire, EPA). Things to know, not a verdict; none of it changes the fit score.</p></section>`;
 }
 
 function detailSections(m) {
   const l = m.raw;
   const e = l.enrichment ?? {};
+  const county = e.county && !e.county.error && e.county.matched !== false ? e.county : null;
   const drives = Object.entries(e.drive ?? {}).map(([k, v]) => `<div><dt>${esc(k)}</dt><dd>${esc(v.minutes)} min · ${esc(v.miles)} mi <small>no traffic</small></dd></div>`).join('');
   const maps = l.lat ? `https://www.google.com/maps?q=${l.lat},${l.lng}` : null;
-  return `<p class="detail-links">${maps ? `<a class="source-link" href="${esc(maps)}" target="_blank" rel="noopener noreferrer">Google Maps ↗</a>` : ''}${snap?.hazardPortal ? ` <a class="source-link" href="${esc(snap.hazardPortal)}" target="_blank" rel="noopener noreferrer">UGS hazards portal ↗</a>` : ''}</p>
+  const assessor = safeUrl(county?.assessorUrl);
+  const countySqftRow = county?.totalAssessorSqft
+    ? `<div><dt>County sq ft</dt><dd>${esc(county.totalAssessorSqft.toLocaleString())} sq ft <small>${esc(county.aboveGradeSqft.toLocaleString())} above${county.basementSqft ? ` + ${esc(county.basementSqft.toLocaleString())} bsmt${county.finishedBasementSqft ? ` (${esc(county.finishedBasementSqft.toLocaleString())} fin)` : ''}` : ''}</small></dd></div>`
+    : '';
+  const extRow = county?.exteriorWall
+    ? `<div><dt>Exterior</dt><dd>${esc(titleWord(county.exteriorWall))}${county.roofing ? ` <small>Roof: ${esc(titleWord(county.roofing))}</small>` : ''}</dd></div>`
+    : '';
+  const sewerRow = county?.sewer ? `<div><dt>Sewer</dt><dd>${esc(titleWord(county.sewer))}</dd></div>` : '';
+  const condRow = county?.overallCondition
+    ? `<div><dt>County condition</dt><dd>${esc(titleWord(county.overallCondition))}${county.effectiveYearBuilt ? ` <small>eff. yr ${esc(county.effectiveYearBuilt)}</small>` : ''}</dd></div>`
+    : '';
+  return `<p class="detail-links">${maps ? `<a class="source-link" href="${esc(maps)}" target="_blank" rel="noopener noreferrer">Google Maps ↗</a>` : ''}${assessor ? ` <a class="source-link" href="${esc(assessor)}" target="_blank" rel="noopener noreferrer">SLCo Assessor ↗</a>` : ''}${snap?.hazardPortal ? ` <a class="source-link" href="${esc(snap.hazardPortal)}" target="_blank" rel="noopener noreferrer">UGS hazards portal ↗</a>` : ''}</p>
     <section><h3>The house</h3><dl class="measurements">
       <div><dt>Beds / baths</dt><dd>${esc(l.beds ?? '?')} / ${esc(l.baths ?? '?')}</dd></div>
       <div><dt>Size</dt><dd>${l.sqft ? `${l.sqft.toLocaleString()} sq ft` : '?'}</dd></div>
+      ${countySqftRow}
       <div><dt>Price per sq ft</dt><dd>${l.ppsf ? `$${l.ppsf}` : '?'}</dd></div>
       <div><dt>Year built</dt><dd>${esc(l.yearBuilt ?? '?')}</dd></div>
       <div><dt>Lot</dt><dd>${l.lotSqft ? `${(l.lotSqft / 43560).toFixed(2)} acres` : '?'}</dd></div>
       <div><dt>Parking</dt><dd>${esc(l.parkingText ?? '?')}</dd></div>
+      ${extRow}
+      ${sewerRow}
+      ${condRow}
       <div><dt>HOA</dt><dd>${l.hoaMonthly ? `${money(l.hoaMonthly)}/mo` : 'None listed'}</dd></div>
       <div><dt>Days listed</dt><dd>${esc(l.daysOnMarket ?? '?')}</dd></div>
     </dl></section>
+    ${carrySection(l, county)}
     <section><h3>The location</h3><dl class="measurements">
       <div><dt>Elevation</dt><dd>${e.elevation?.value ? `${e.elevation.value.toLocaleString()} ft` : '?'}</dd></div>
       <div><dt>Nearest mapped fault</dt><dd>${e.fault?.error ? 'Lookup failed' : e.fault?.withinM ? `Within ${esc(e.fault.withinM)} m` : e.fault ? `None within ${esc(e.fault.beyondM)} m` : '?'}</dd></div>
       ${hazardRows(e.hazards)}
+      ${trafficRow(e, county)}
       ${drives}
     </dl></section>
     ${checksSection(l)}
@@ -354,13 +426,13 @@ const adapter = {
         { title: 'Your checks', text: `Must: ${checks.filter((c) => c.mode === 'hard').map((c) => c.text).join(' · ') || 'none'}. Prefer: ${checks.filter((c) => c.mode !== 'hard').map((c) => c.text).join(' · ') || 'none'}.` },
         { title: 'Latest crawl', text: [s.lastRun ? fmt(s.lastRun.importedAt) : 'No crawl yet', s.pendingRequests.length ? `${s.pendingRequests.length} crawl queued` : null, snap.exportedAt ? `scores changed ${fmt(snap.exportedAt)}` : null].filter(Boolean).join(' · ') },
       ],
-      footerHtml: 'Drive times assume no traffic. Elevation from USGS; faults and fault zones from UGS; flood zones from FEMA; wildfire zone from the state. Check everything at the source.',
+      footerHtml: 'Drive times assume no traffic. Parcel, CAMA and 2026 tax rates from Salt Lake County; elevation from USGS; faults, liquefaction and landslides from UGS/UGRC; flood zones from FEMA; wildfire zone from Utah FFSL. Check everything at the source.',
     };
   },
 
   filter(models, view) {
     const q = ($('#search')?.value ?? '').toLowerCase().trim();
-    return models.filter((m) => inView(m, view) && (!q || `${m.raw.address} ${m.raw.remarks ?? ''}`.toLowerCase().includes(q)));
+    return models.filter((m) => inView(m, view) && (!q || `${m.raw.address} ${m.raw.remarks ?? ''} ${m.raw.enrichment?.county?.taxDistrict ?? ''} ${m.raw.enrichment?.county?.exteriorWall ?? ''}`.toLowerCase().includes(q)));
   },
   count: (models, view) => models.filter((m) => inView(m, view)).length,
   sort: (models, sort) => [...models].sort((a, b) => (SORTS[sort] ?? SORTS.fit)(a) - (SORTS[sort] ?? SORTS.fit)(b)),
@@ -380,6 +452,8 @@ const adapter = {
   reasons: null, // set after load (labels come from the snapshot)
   compareRows: [
     ['Price', (m) => money(m.raw.price)],
+    ['2nd-home tax/yr', (m) => (m.raw.carry?.secondHomeTaxAtAsk ? `${money(m.raw.carry.secondHomeTaxAtAsk)} (${m.raw.carry.ratePct.toFixed(2)}%)` : '?')],
+    ['Tax + HOA / mo', (m) => (m.raw.carry?.monthlyCarryAtAsk ? `${money(m.raw.carry.monthlyCarryAtAsk)}/mo` : '?')],
     ['Fit / leverage', (m) => `${m.raw.score.fit ?? '—'} / ${m.raw.leverage?.score ?? 0}`],
     ['Beds / baths', (m) => `${m.raw.beds ?? '?'} / ${m.raw.baths ?? '?'}`],
     ['Sq ft', (m) => m.raw.sqft?.toLocaleString() ?? '?'],
