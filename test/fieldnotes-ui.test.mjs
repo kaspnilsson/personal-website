@@ -108,3 +108,92 @@ test('clothing search requests validate, persist via CAS, and cap pending queue'
   assert.equal(listed.length, 1);
   assert.equal(listed[0].id, saved.id);
 });
+
+test('houses adapter renders county CAMA facts, second-home carry, expanded hazards, and Assessor link without inline styles', async () => {
+  const prevDoc = globalThis.document;
+  const prevFetch = globalThis.fetch;
+  const prevLoc = globalThis.location;
+  const fakeHouses = {
+    token: 'tok',
+    exportedAt: '2026-12-06T12:00:00Z',
+    profile: { weights: { drive: 30 }, gates: { maxPrice: { value: 900000, mode: 'hard' } }, fieldEditedAt: { weights: {}, gates: {} } },
+    live: { decisions: {}, requests: [], comparisons: [], profileEdits: {} },
+    meta: {
+      components: { drive: 'Drive' },
+      reasons: { 'busy-street': 'Busy street' },
+      hazardPortal: 'https://geology.utah.gov/apps/hazards/',
+      everyHouse: [{ title: 'Budget for second-home property tax', detail: 'No 45% exemption.' }],
+      doneRequestIds: [],
+      comparisons: { count: 0, pairs: [], syncedThrough: null },
+      status: { lastRun: { importedAt: '2026-12-06T11:00:00Z' }, unprocessedNotes: 0 },
+    },
+    listings: [
+      {
+        id: 'redfin:101',
+        url: 'https://www.redfin.com/UT/Sandy/x/home/101',
+        address: '1669 E 8685 S, Sandy, UT 84093',
+        price: 800000, beds: 4, baths: 3, sqft: 2600, ppsf: 308, yearBuilt: 1955, lotSqft: 16988,
+        hoaMonthly: 0, daysOnMarket: 24, firstSeenAt: '2026-12-01T00:00:00Z',
+        score: { fit: 81, coverage: 100, hardFail: false, softFails: 0, evidence: [{ label: 'Drive', value: 85 }], gates: [] },
+        leverage: { score: 20, reasons: [] },
+        points: { pros: [], cons: [], deal: null },
+        checks: [{ key: 'secondHomeTax', level: 'look', title: 'Unincorporated SLCo tax district (1.24%)', detail: 'Higher tax district.' }],
+        carry: {
+          year: 2026, taxDistrict: '34', jurisdiction: 'Unincorporated Salt Lake County', unincorporated: true,
+          rate: 0.012432, ratePct: 1.2432,
+          secondHomeTaxAtAsk: 9946, monthlyTaxAtAsk: 829,
+          secondHomeTaxAtAssessed: 7242, primaryTaxAtAssessed: 3983,
+          assessedMarketValue: 582500, assessedTaxableValue: 320375,
+          hoaMonthly: 0, hoaAnnual: 0, annualCarryAtAsk: 9946, monthlyCarryAtAsk: 829,
+        },
+        enrichment: {
+          elevation: { value: 4920 },
+          fault: { withinM: null, beyondM: 1200 },
+          hazards: {
+            version: 3, ruptureZone: false, wildfire: 'outside',
+            flood: { zone: 'X', subtype: 'AREA OF MINIMAL FLOOD HAZARD', sfha: false },
+            liquefaction: { level: 'moderate', raw: 'MS', studyRequired: true },
+            landslide: { inside: false, count: 0, units: [] },
+            debrisFlow: { near: true, withinM: 50, count: 1, units: [] },
+          },
+          county: {
+            version: 1, matched: true, parcelId: '28041270280000', taxYear: 2026, taxDistrict: '34',
+            exteriorWall: 'BRICK', roofing: 'ASPHALT-SHNG', sewer: 'PUBLIC', overallCondition: 'AVERAGE', effectiveYearBuilt: 2010,
+            aboveGradeSqft: 1715, basementSqft: 885, finishedBasementSqft: 700, totalAssessorSqft: 2600,
+            traffic: 'MEDIUM', trafficInfluence: 'NEGATIVE',
+            assessorUrl: 'https://apps.saltlakecounty.gov/assessor/new/valuationInfoExpanded.cfm?parcel_id=28041270280000',
+          },
+          traffic: { version: 1, roads: [{ name: 'WASATCH BLVD', withinM: 45, fclass: 'Minor Arterial', speed: 40, aadt: 15000 }] },
+          drive: { Snowbird: { minutes: 24, miles: 12.1 } },
+        },
+      },
+    ],
+  };
+  try {
+    globalThis.document = { querySelector: () => null, querySelectorAll: () => [], addEventListener() {} };
+    globalThis.fetch = async () => ({ ok: true, status: 200, json: async () => fakeHouses });
+    globalThis.location = { reload() {} };
+    const { default: houses } = await import('../src/fieldnotes-ui/houses.js');
+    const loaded = await houses.load();
+    assert.equal(loaded.items.length, 1);
+    const model = loaded.items[0];
+    assert.ok(model.pills.some((p) => /\$829\/mo 2nd-home tax/.test(p)));
+    const html = houses.detailSections(model);
+    assert.match(html, /SLCo Assessor ↗/);
+    assert.match(html, /Estimated carry · second home/);
+    assert.match(html, /\$9,946\/yr/);
+    assert.match(html, /Unincorporated SLCo/);
+    assert.match(html, /Moderate \(study req\.\)/);
+    assert.match(html, /Debris-flow path ≤50 m/);
+    assert.match(html, /WASATCH BLVD/);
+    assert.match(html, /Brick/);
+    assert.match(html, /Public/);
+    assert.doesNotMatch(html, /\sstyle=["'`]/);
+    const compareTax = houses.compareRows.find(([k]) => k === '2nd-home tax/yr')[1](model);
+    assert.equal(compareTax, '$9,946 (1.24%)');
+  } finally {
+    globalThis.document = prevDoc;
+    globalThis.fetch = prevFetch;
+    globalThis.location = prevLoc;
+  }
+});
