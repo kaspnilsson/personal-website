@@ -52,7 +52,10 @@ export function initDeck(core) {
   // The deck follows the view you are in (and its filters): unrated records, best first.
   function build() {
     // Swiping is visual: records without a photo stay in List and Grid instead.
-    const fresh = core.rows().filter((m) => eligible(m) && !m.status && m.photoCount > 0).sort((a, b) => (b.score?.value ?? 0) - (a.score?.value ?? 0));
+    const eligibleRows = core.rows().filter((m) => eligible(m) && !m.status && m.photoCount > 0);
+    const fresh = adapter.deckSort
+      ? adapter.deckSort(eligibleRows)
+      : eligibleRows.sort((a, b) => (b.score?.value ?? 0) - (a.score?.value ?? 0));
     const q = [];
     fresh.forEach((m, i) => {
       q.push({ type: 'one', id: m.id });
@@ -75,14 +78,18 @@ export function initDeck(core) {
     }
     const m = byId(it.id);
     const dots = m.photoCount > 1 ? `<div class="photo-dots">${Array.from({ length: Math.min(m.photoCount, 30) }, (_, i) => `<span class="${i === 0 ? 'on' : ''}"></span>`).join('')}</div>` : '';
+    const kicker = m.swipeKicker || m.swipeTag
+      ? `<div class="swipe-kicker">${m.swipeKicker ? `<span>${esc(m.swipeKicker)}</span>` : ''}${m.swipeTag ? `<span class="size-tag">${esc(m.swipeTag)}</span>` : ''}</div>`
+      : '';
     return `<article class="swipe-card ${cls}" data-id="${esc(m.id)}" data-photo-index="0">
       ${adapter.photo(m, { eager: true, className: 'swipe-photo' })}${dots}
       <div class="stamp s-save">Save</div><div class="stamp s-pass">Pass</div><div class="stamp s-watch">Watch</div>
       <div class="swipe-info">
         <div class="swipe-head"><span class="card-price">${esc(m.shortPrice ?? '')}</span><span class="score-number">${m.score?.value ?? '—'}<small>/100</small></span></div>
+        ${kicker}
         <div class="swipe-title">${esc(m.title)}</div>
         <div class="facts">${esc(m.facts ?? '')}</div>
-        ${core.pointsList(m)}
+        ${core.pointsList(m, adapter.swipeMaxPoints ?? 3)}
         ${m.badge ? `<span class="deal">${esc(m.badge)}</span>` : ''}
       </div>
     </article>`;

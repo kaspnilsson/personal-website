@@ -74,7 +74,7 @@ function card(m, i = 0) {
       <div class="card-price">${m.priceHtml ?? ''}</div>
       ${m.facts ? `<p class="condition" title="${esc(m.facts)}">${esc(m.facts)}</p>` : ''}
       ${m.editorial ? `<p class="editorial-preview" title="${esc(m.editorial)}">${esc(m.editorial)}</p>` : ''}
-      ${pointsList(m)}
+      ${pointsList(m, adapter.cardMaxPoints ?? 3)}
       ${m.caution ? `<p class="card-caution" title="${esc(m.caution)}">${esc(m.caution)}</p>` : ''}
       <div class="card-foot">${scoreButton(m)}${s ? `<span class="review-status">${LABELS[s]}</span>` : ''}${m.link?.url ? `<a class="listing-link" href="${esc(m.link.url)}" target="_blank" rel="noopener noreferrer" aria-label="Open original listing for ${esc(m.title)}">${esc(m.link.label ?? 'Open listing')} <span aria-hidden="true">↗</span></a>` : ''}</div></div>
   </article>`;
@@ -116,7 +116,7 @@ function render() {
   const rows = currentRows();
   if (lay === 'swipe') {
     $('#view-title').innerHTML = `${esc(v.title)} <span id="listing-total">${deck.remaining()} to rate</span>`;
-    $('#view-description').textContent = `Best match first. Swipe right to save, left to pass, up to watch.${adapter.pairwise ? ' Every fifth card asks which of two you would rather have.' : ''} Tap a card for details.`;
+    $('#view-description').textContent = 'Best match first. Swipe right to save, left to pass, up to watch. Tap edges for photos, middle for details.';
   } else {
     $('#view-title').innerHTML = `${esc(v.title)} <span id="listing-total">${rows.length}</span>`;
     $('#view-description').textContent = v.description;
