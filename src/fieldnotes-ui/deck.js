@@ -82,14 +82,18 @@ export function initDeck(core) {
       ? `<div class="swipe-kicker">${m.swipeKicker ? `<span>${esc(m.swipeKicker)}</span>` : ''}${m.swipeTag ? `<span class="size-tag">${esc(m.swipeTag)}</span>` : ''}</div>`
       : '';
     if (adapter.splitSwipeCard) {
+      // Optional adapter hooks: a price note beside the price, a ruled metric strip and
+      // card-specific facts (null hides the facts line entirely).
+      const facts = m.swipeFacts === undefined ? m.facts : m.swipeFacts;
       return `<article class="swipe-card split ${cls}" data-id="${esc(m.id)}" data-photo-index="0">
         <div class="swipe-media">${adapter.photo(m, { eager: true, className: 'swipe-photo' })}${dots}</div>
         <div class="stamp s-save">Save</div><div class="stamp s-pass">Pass</div><div class="stamp s-watch">Watch</div>
         <div class="swipe-info">
-          <div class="swipe-head"><span class="card-price">${esc(m.shortPrice ?? '')}</span>${m.badge ? `<span class="deal">${esc(m.badge)}</span>` : ''}<span class="score-number">${m.score?.value ?? '—'}<small>/100</small></span></div>
+          <div class="swipe-head"><span class="card-price">${esc(m.shortPrice ?? '')}</span>${m.swipePriceNote ? `<span class="swipe-price-note">${esc(m.swipePriceNote)}</span>` : ''}${m.badge && !m.swipeHideBadge ? `<span class="deal">${esc(m.badge)}</span>` : ''}<span class="score-number">${m.score?.value ?? '—'}<small>/100</small></span></div>
           ${kicker}
           <div class="swipe-title">${esc(m.title)}</div>
-          <div class="facts">${esc(m.facts ?? '')}</div>
+          ${core.metricStrip(m)}
+          ${facts ? `<div class="facts">${esc(facts)}</div>` : ''}
           ${m.swipeSub ? `<div class="swipe-sub">${esc(m.swipeSub)}</div>` : ''}
           ${m.swipeCaution ? `<div class="swipe-caution">${esc(m.swipeCaution)}</div>` : ''}
           ${core.pointsList(m, adapter.swipeMaxPoints ?? 2)}

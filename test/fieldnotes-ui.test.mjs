@@ -109,17 +109,17 @@ test('clothing search requests validate, persist via CAS, and cap pending queue'
   assert.equal(listed[0].id, saved.id);
 });
 
-test('houses adapter renders county CAMA facts, second-home carry, expanded hazards, and Assessor link without inline styles', async () => {
+test('houses adapter renders council-redesigned cards, Cash/Financed dossier, arterial-free grocery, hazards, and County record without inline styles', async () => {
   const prevDoc = globalThis.document;
   const prevFetch = globalThis.fetch;
   const prevLoc = globalThis.location;
   const fakeHouses = {
     token: 'tok',
     exportedAt: '2026-12-06T12:00:00Z',
-    profile: { weights: { drive: 30 }, gates: { maxPrice: { value: 900000, mode: 'hard' } }, fieldEditedAt: { weights: {}, gates: {} } },
+    profile: { weights: { drive: 22, size: 22, elevation: 17, financing: 15, readiness: 14, grocery: 10 }, gates: { maxPrice: { value: 900000, mode: 'hard' }, minBeds: { value: 3, mode: 'hard' }, minFaultDistanceM: { value: 150, mode: 'hard' }, garage: { value: 1, mode: 'soft' } }, fieldEditedAt: { weights: {}, gates: {} } },
     live: { decisions: {}, requests: [], comparisons: [], profileEdits: {} },
     meta: {
-      components: { drive: 'Drive' },
+      components: { drive: 'Drive', size: 'Space', elevation: 'Elevation', financing: 'Monthly cost', readiness: 'Readiness', grocery: 'Grocery walk' },
       reasons: { 'busy-street': 'Busy street' },
       hazardPortal: 'https://geology.utah.gov/apps/hazards/',
       everyHouse: [{ title: 'Budget for second-home property tax', detail: 'No 45% exemption.' }],
@@ -131,18 +131,20 @@ test('houses adapter renders county CAMA facts, second-home carry, expanded haza
       {
         id: 'redfin:101',
         url: 'https://www.redfin.com/UT/Sandy/x/home/101',
-        address: '1669 E 8685 S, Sandy, UT 84093',
-        price: 800000, beds: 4, baths: 3, sqft: 3200, effectiveSqft: 2900, ppsf: 250, yearBuilt: 1955, lotSqft: 16988,
+        address: '1669 E 8685 S, Cottonwd Hts, UT 84121',
+        price: 800000, beds: 4, baths: 3, sqft: 3200, effectiveSqft: 2900, ppsf: 250, yearBuilt: 1986, lotSqft: 16988,
         hoaMonthly: 0, daysOnMarket: 24, avgDrive: 24, firstSeenAt: '2026-12-01T00:00:00Z',
+        remarks: 'Updated mountain view home near Big Cottonwood.',
         score: {
-          fit: 73, base: 81.2, softPenalty: 8, coverage: 100, hardFail: false, softFails: 1,
+          fit: 73, base: 74.2, softPenalty: 1, coverage: 96, hardFail: false, softFails: 1,
+          formulaSummary: 'Fixed closed-form curves.',
           evidence: [
-            { key: 'lot', label: 'Lot size', value: 60, weight: 5, points: 3.0, maxPoints: 5.0, fact: '0.39 acres' },
-            { key: 'drive', label: 'Drive to Snowbird and Solitude', value: 88, weight: 25, points: 22.0, maxPoints: 25.0, fact: '24 min avg (20m Snowbird, 28m Solitude)' },
+            { key: 'grocery', label: 'Arterial-free grocery walk', value: 70, weight: 10, points: 7.0, maxPoints: 10.0, fact: "Smith's 6m walk, 0 crossings" },
+            { key: 'drive', label: 'Snowbird & Solitude drive', value: 80, weight: 22, points: 17.6, maxPoints: 22.0, fact: '20m Snowbird, 28m Solitude' },
           ],
           gates: [
             { key: 'maxPrice', mode: 'hard', status: 'pass', detail: null },
-            { key: 'minElevationFt', mode: 'soft', status: 'fail', detail: '4,620 ft' },
+            { key: 'traffic', mode: 'soft', status: 'fail', penalty: 1, detail: 'Fronts WASATCH BLVD' },
           ],
         },
         leverage: { score: 20, reasons: [] },
@@ -150,6 +152,7 @@ test('houses adapter renders county CAMA facts, second-home carry, expanded haza
         checks: [
           { key: 'secondHomeTax', level: 'look', title: 'Unincorporated SLCo tax district (1.24%)', detail: 'Higher tax district.' },
           { key: 'traffic', level: 'look', title: 'Fronts WASATCH BLVD', detail: 'Busy road.' },
+          { key: 'polybutylene', level: 'look', title: 'May have polybutylene pipes', detail: '1978-1995 gray supply pipe.' },
         ],
         carry: {
           year: 2026, taxDistrict: '34', jurisdiction: 'Unincorporated Salt Lake County', unincorporated: true,
@@ -159,9 +162,16 @@ test('houses adapter renders county CAMA facts, second-home carry, expanded haza
           assessedMarketValue: 582500, assessedTaxableValue: 320375,
           hoaMonthly: 0, hoaAnnual: 0, annualCarryAtAsk: 9946, monthlyCarryAtAsk: 829,
         },
+        financing: {
+          downPct: 0.25, rateAnnual: 0.065, years: 30, downPayment: 200000, loan: 600000,
+          piMonthly: 3792, taxMonthly: 829, taxRateKnown: true, taxDistrict: '34', taxRatePct: 1.2432,
+          hoaMonthly: 0, hoaReported: false, insMonthly: 300,
+          financedMonthly: 4921, cashFixedMonthly: 829, cashAllInMonthly: 1129,
+        },
         enrichment: {
-          elevation: { value: 4620 },
+          elevation: { value: 4920 },
           fault: { withinM: null, beyondM: 1200 },
+          grocery: { version: 1, walkableNoArterial: true, bestClean: { name: "Smith's", walkMin: 6, miles: 0.3, crossesArterial: false, crossedRoads: [] }, nearest: { name: "Smith's", walkMin: 6, crossesArterial: false } },
           hazards: {
             version: 3, ruptureZone: false, wildfire: 'outside',
             flood: { zone: 'X', subtype: 'AREA OF MINIMAL FLOOD HAZARD', sfha: false },
@@ -170,8 +180,8 @@ test('houses adapter renders county CAMA facts, second-home carry, expanded haza
             debrisFlow: { near: true, withinM: 50, count: 1, units: [] },
           },
           county: {
-            version: 1, matched: true, parcelId: '28041270280000', taxYear: 2026, taxDistrict: '34',
-            exteriorWall: 'BRICK', roofing: 'ASPHALT-SHNG', sewer: 'PUBLIC', overallCondition: 'AVERAGE', effectiveYearBuilt: 2010,
+            version: 1, matched: true, parcelId: '28041270280000', taxYear: 2026, taxDistrict: '34', parcelCity: 'Cottonwood Heights',
+            exteriorWall: 'BRICK', roofing: 'ASPHALT-SHNG', sewer: 'PUBLIC', overallCondition: 'GOOD', overallGrade: 'AVERAGE', effectiveYearBuilt: 2010,
             aboveGradeSqft: 1715, basementSqft: 885, finishedBasementSqft: 400, finishedAssessorSqft: 2115, totalAssessorSqft: 2600,
             traffic: 'MEDIUM', trafficInfluence: 'NEGATIVE',
             assessorUrl: 'https://apps.saltlakecounty.gov/assessor/new/valuationInfoExpanded.cfm?parcel_id=28041270280000',
@@ -188,35 +198,47 @@ test('houses adapter renders county CAMA facts, second-home carry, expanded haza
     globalThis.location = { reload() {} };
     const { default: houses } = await import('../src/fieldnotes-ui/houses.js');
     assert.equal(houses.splitSwipeCard, true);
+    assert.equal(houses.cardScoreTop, true);
+    assert.equal(houses.detailGlance, false);
     const loaded = await houses.load();
     assert.equal(loaded.items.length, 1);
     const model = loaded.items[0];
-    assert.ok(model.pills.some((p) => /\$829\/mo 2nd-home tax/.test(p)));
-    assert.match(model.facts, /485 unfin/);
-    assert.match(model.swipeSub, /24m resorts · 4,620 ft · ~\$829\/mo 2nd-home tax · Brick/);
-    assert.match(model.swipeCaution, /Fronts WASATCH BLVD/);
-    assert.match(model.swipeCaution, /Uninc\. SLCo 1\.24%/);
-    assert.match(model.swipeCaution, /\+600 sq ft vs county/);
-    const html = houses.detailSections(model);
-    assert.match(html, /SLCo Assessor ↗/);
-    assert.match(html, /class="house-summary"/);
-    assert.match(html, /Why it scores 73 \/ 100/);
-    assert.match(html, /Base 81\.2 pts − 8 soft-check penalty = 73 \/ 100/);
-    assert.match(html, /22\.0 <small>\/ 25\.0 pts<\/small>/);
-    assert.match(html, /24 min avg \(20m Snowbird, 28m Solitude\)/);
-    assert.ok(html.indexOf('Drive to Snowbird and Solitude') < html.indexOf('Lot size'), 'higher-weight factor sorts first');
-    assert.match(html, /−8 pts<\/b> · Elevation floor \(4,620 ft\)/);
-    assert.match(html, /Passed checks: Budget cap/);
-    assert.match(html, /Estimated carry · second home/);
-    assert.match(html, /\$9,946\/yr/);
-    assert.match(html, /Unincorporated SLCo/);
-    assert.match(html, /Full county &amp; hazard record/);
-    assert.match(html, /Moderate \(study req\.\)/);
-    assert.match(html, /Debris-flow path ≤50 m/);
-    assert.match(html, /WASATCH BLVD/);
-    assert.match(html, /Brick/);
-    assert.match(html, /Public/);
-    assert.doesNotMatch(html, /\sstyle=["'`]/);
+    assert.equal(model.kicker, 'Cottonwood Heights');
+    assert.match(model.priceAside, /\$4,921.*financed/);
+    assert.match(model.priceAside, /\$1,129\/mo cash/);
+    assert.equal(model.metrics.length, 4);
+    assert.equal(model.metrics[2].v, '2,900 eff');
+    assert.equal(model.metrics[2].k, '485 unfin');
+    assert.equal(model.metrics[3].v, "6m Smith's");
+    assert.equal(model.metrics[3].on, true);
+    assert.match(model.caution, /Fronts WASATCH BLVD/);
+    assert.match(model.caution, /Uninc\. SLCo 1\.24%/);
+
+    const sectionsHtml = houses.detailSections(model);
+    const asideHtml = houses.detailAside(model);
+    const metaHtml = houses.detailMeta(model);
+    assert.match(metaHtml, /96% evidence/);
+    assert.match(sectionsHtml, /Why it scores 73/);
+    assert.match(sectionsHtml, /<b>74\.2<\/b> of 100 pts − 1 deductions/);
+    assert.ok(sectionsHtml.indexOf('Ski drive') < sectionsHtml.indexOf('Grocery walk'), 'higher-weight factor sorts first');
+    assert.match(sectionsHtml, /17\.6<small>\/22<\/small>/);
+    assert.match(sectionsHtml, /Show the math/);
+    assert.match(sectionsHtml, /<details class="spec-drawer late"><summary>Listing remarks<\/summary>/);
+
+    assert.match(asideHtml, /Monthly cost/);
+    assert.match(asideHtml, /data-carry-mode="financed"/);
+    assert.match(asideHtml, /data-carry-mode="cash"/);
+    assert.match(asideHtml, /\$4,921/);
+    assert.match(asideHtml, /\$1,129/);
+    assert.match(asideHtml, /\$9,946\/yr/);
+    assert.match(asideHtml, /Unincorporated SLCo/);
+    assert.match(asideHtml, /SLCo Assessor/);
+    assert.match(asideHtml, /Debris ≤50 m/);
+    assert.match(asideHtml, /WASATCH BLVD/);
+    assert.match(asideHtml, /Brick/);
+    assert.match(asideHtml, /Public/);
+    assert.doesNotMatch(sectionsHtml, /\sstyle=["'`]/);
+    assert.doesNotMatch(asideHtml, /\sstyle=["'`]/);
     const compareTax = houses.compareRows.find(([k]) => k === '2nd-home tax/yr')[1](model);
     assert.equal(compareTax, '$9,946 (1.24%)');
   } finally {
