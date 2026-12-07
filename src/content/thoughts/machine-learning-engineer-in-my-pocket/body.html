@@ -11,13 +11,13 @@
       </div>
       <figcaption>Keys' side is real taps recorded early on an old iPhone, keeping every word. Apple's side recreates three separate changes Apple's keyboard has made to my real typing.</figcaption>
     </figure>
-    <p>The one on the right is Keys, an iPhone keyboard trained on how I write. I built it over four days in November without writing or reading a line of its code. Coding agents wrote all of it—Claude Code and OpenAI's Codex, plus multi-agent runs in T3 Code—using hardware I already owned.<sup><a href="#n1">1</a></sup> On newer messages it never trained on, Keys now gets 96.9% of my words right, against 91.6% for Apple's keyboard running fresh in Apple's Simulator.</p>
-    <p>Those first four days used about $50 of the $400 a month I already pay for Claude Max and Codex, plus Apple's $99 developer account, which is Apple charging me for permission to stop using its keyboard.<sup><a href="#n2">2</a></sup> The two weeks since, through Build 20, ran on the same monthly subscriptions and my own gaming PC. The keyboard is noticeably better now—and what surprised me was how much of what I believed in November turned out to be wrong.</p>
+    <p>The one on the right is Keys, an iPhone keyboard trained on how I write. I built it over four days in November without writing or reading a line of its code. Coding agents wrote all of it on hardware I already owned: Claude Code, OpenAI's Codex, and multi-agent runs in T3 Code, an app for running coding agents side by side.<sup><a href="#n1">1</a></sup> On newer messages Keys never trained on, it now gets 96.9% of my words right. Apple's keyboard, running fresh in Apple's Simulator, gets 91.6%.</p>
+    <p>Those first four days used about $50 of the $400 a month I already pay for Claude Max and Codex. The only extra cash was Apple's $99 developer account, which is Apple charging me for permission to stop using its keyboard.<sup><a href="#n2">2</a></sup> The two weeks since, through Build 20, ran on those same subscriptions and my gaming desktop. The keyboard is noticeably better now—and most of what I believed in November turned out to be wrong.</p>
   </section>
 
   <section>
     <h2>The engineer</h2>
-    <p>Every time I type, my phone logs the taps and syncs them back to my Mac over encrypted iCloud. Agents read those logs, spot where Keys guessed wrong, propose a fix, and run it through a test bench with guardrails—a written list of numbers that aren't allowed to get worse. A change that passes ships to my phone through TestFlight or as an encrypted model pack over iCloud. A change that fails gets thrown out.</p>
+    <p>Every time I type, my phone logs the taps and syncs them back to my Mac over encrypted iCloud. Agents read those logs, spot where Keys guessed wrong, and propose a fix. Every fix runs through a test bench with guardrails, a written list of numbers that aren't allowed to get worse. A change that passes ships to my phone through TestFlight or as an encrypted model pack over iCloud. A change that fails gets thrown out.</p>
     <figure>
       <p class="exh">Figure 2 · The improvement loop</p>
       <svg viewBox="0 0 640 320" width="100%" role="img" aria-label="Loop: I type, the phone logs taps, encrypted iCloud syncs them to my Mac, agents propose a fix, the test bench and guardrails score it, failing changes are rejected, passing builds ship via TestFlight or encrypted iCloud pack">
@@ -47,7 +47,7 @@
       <g stroke="var(--neg)" stroke-width="1.6" fill="none" stroke-dasharray="5 4" marker-end="url(#ahr)"><path d="M170,246 C185,262 200,272 214,276"/></g>
       <text x="150" y="300" font-size="16" fill="var(--neg)" text-anchor="end">fails: rejected</text>
     </svg>
-      <figcaption>A typical improvement turn takes hours. Language models retrain roughly every two weeks on new writing, and a new build ships only if it beats the current one without breaking a guardrail.</figcaption>
+      <figcaption>A typical improvement turn takes a few hours. Language models retrain roughly every two weeks on new writing. A new build ships only if it beats the current one without breaking a guardrail.</figcaption>
     </figure>
     <p>I don't file bug reports. My typing is the bug report.</p>
     <p>My everyday phone folds, and its outer screen is narrow. Early on, taps near the edges of keys seemed to vanish. The logs settled why in seconds: out of 225 taps on the outer screen that day, not one had landed in the gaps between keys. Nobody aims that well.</p>
@@ -1202,15 +1202,15 @@
       </div>
       <figcaption>Each dot is one tap. Before the fix, iOS threw away every tap between keys. After it, 9.7% of my taps land in the gaps (rust) and type the nearest key.</figcaption>
     </figure>
-    <p>Another week, Keys started suggesting “uou” every time I typed “you.” It had been learning every word I sent, typos included, so one stray slip became permanent vocabulary. The agents traced it in the logs and shipped a typo filter the same day.</p>
-    <p>For the first week I kept an old iPhone plugged into my Mac as a hardware test rig, which mostly meant walking home to enter its passcode whenever iOS locked it. I retired it. The loop now runs off encrypted tap logs from the phone I carry, automated tests in Apple's Simulator, and exact replays of saved taps through Keys' Swift engine.</p>
+    <p>Another week, Keys started suggesting “uou” every time I typed “you.” Because it learned every word I sent, typos included, one stray slip had become permanent vocabulary. The agents traced it in the logs and shipped a typo filter the same day.</p>
+    <p>For the first week, I kept an old iPhone plugged into my Mac as a hardware test rig. Mostly that meant walking home to enter its passcode whenever iOS locked it. I retired the spare phone. Now the loop runs off three inputs: encrypted tap logs from the phone I carry, automated tests in Apple's Simulator, and exact replays of saved taps through Keys' Swift code.</p>
   </section>
 
   <section>
     <h2>Wrong: my messages were the secret ingredient</h2>
-    <p>In November I would have told you the moat was my own data. The evidence looked solid. A word-statistics model trained on 6 million lines of movie subtitles (76 million words) put my next word in its top three suggestions 20.6% of the time on my newest texts.<sup><a href="#n3">3</a></sup> A model trained on about 650,000 words of my iMessages—over a hundred times less text—got 27.5%. Subtitles knew only 38% of my slang.</p>
-    <p>So the agents went looking for strangers who text like me. Guided only by my older training messages (never the held-out evaluation sets), they filtered 26 million public Reddit, Hacker News, and Bluesky comments down to 39 million words matching my casual and technical rhythm. Slang coverage jumped from 38% to 86%.</p>
-    <p>Trained on that filtered public text, with zero private messages, the model scored 27.5% on my newest texts. Strangers tied eight years of my own writing. Blending both pushed top-three accuracy to 29.4%.</p>
+    <p>In November I would have told you the moat was my own data, and the evidence looked solid. I first tested a word-statistics model, which simply counts how often one word follows another. Trained on 76 million words of movie subtitles (6 million lines), it put my next word in its top three suggestions 20.6% of the time on my newest texts.<sup><a href="#n3">3</a></sup> Trained on about 650,000 words of my iMessages, it jumped to 27.5% using over a hundred times less text. Movie subtitles knew only 38% of my slang.</p>
+    <p>So the agents went looking for strangers who text like me. They filtered 26 million public Reddit, Hacker News, and Bluesky comments down to 39 million words matching my casual and technical style. Only my older training messages guided that filter, never the newer texts held back for testing. Slang coverage jumped from 38% to 86%.</p>
+    <p>Trained on that filtered public text alone, with zero private messages, the model scored 27.5% on my newest texts. Strangers tied eight years of my own writing. Blending both pushed top-three accuracy to 29.4%.</p>
     <p>That's a little deflating. It's also good news for anyone who wants a keyboard that sounds like them without handing over a decade of personal messages.</p>
   </section>
 
@@ -1223,39 +1223,41 @@
 
   <section>
     <h2>Wrong: a bigger model wouldn't fit</h2>
-    <p>In November I thought the phone was tapped out. iOS kills a keyboard extension if it holds too much writable memory—somewhere around 50 to 70 MB—which had locked Keys to an 8-bit, 135-million-parameter model.</p>
-    <p>Build 20 now ships a 360-million-parameter personal language model (<code>SmolLM2-360M</code>), nearly three times larger. Two changes broke the ceiling: quantization (storing each weight at 4 bits instead of 8, like measuring with a coarser ruler) and a custom C and Swift runtime that maps the model file read-only. Because iOS can page read-only files straight from disk without counting them against the extension's writable memory limit, total physical footprint stayed flat at about 29 MiB in a single-process release probe on my M3 Pro Mac—virtually identical to the old 135M pack. In that same Mac probe, incremental prediction takes a median of 38 milliseconds per word; on-iPhone timing will vary, so the phone gives the model a 140-millisecond budget and skips it if it runs late (Appendix D).</p>
+    <p>In November I thought the phone was tapped out. iOS kills a keyboard extension if it uses too much writable memory, somewhere around 50 to 70 megabytes. That cap had locked Keys to an 8-bit, 135-million-parameter model.</p>
+    <p>Build 20 ships a 360-million-parameter personal language model (<code>SmolLM2-360M</code>), nearly three times larger. Two tricks broke the ceiling. First, quantization packs each model weight into 4 bits instead of 8, like measuring with a coarser ruler, which halves the file size. Second, a custom C and Swift runtime maps that file read-only instead of copying it into writable memory.</p>
+    <p>iOS treats those two kinds of memory very differently. Writable working memory counts against the keyboard's hard kill switch, while read-only files can be loaded straight from disk and dropped whenever the phone needs room. In a single-process release check on my M3 Pro Mac, total memory footprint stayed flat at about 30 megabytes (29 MiB), matching the old 135M pack. In that same Mac check, predicting the next word takes a median of 38 milliseconds. Speed on an iPhone will vary with load and heat, so the phone gives the model a 140-millisecond deadline and skips it if it runs late (Appendix D).</p>
   </section>
 
   <section>
     <h2>And the public-typing tie broke</h2>
-    <p>In November, Keys tied Apple on other people's typos from the Aalto public typing study (60.2% to 59.0% across 83 typos). I wrote that off as the price of a personal keyboard: Keys won on how I write, not on typos in general.</p>
-    <p>The filtered public comments, a plain rule for splitting missed spaces, and neural checks on ordinary dictionary words flipped that tie. On general texting replayed in Apple's Simulator—a slice that overlaps our development set—Build 20 leads Apple 97.6% to 93.1%, with 2.8 false corrections per 1,000 words against Apple's 15.3. On clean Aalto typing it leads 98.0% to 97.3%, and on noisy Aalto typing with missed spaces it sits ahead by about a point, though the uncertainty range crosses zero so I'm not calling that slice yet (Appendix A).</p>
+    <p>In November, Keys tied Apple on other people's typos from the Aalto public typing study, fixing 60.2% against Apple's 59.0% across 83 typos. I wrote that off as the price of a personal keyboard: Keys won on how I write, not on typos in general.</p>
+    <p>Three Build 20 changes flipped that tie: the filtered public comments, a plain rule for splitting missed spaces, and neural checks on ordinary dictionary words. On a general texting benchmark replayed in Apple's Simulator, Build 20 now leads Apple 97.6% to 93.1%. It also cuts false corrections from Apple's 15.3 per 1,000 words down to 2.8.</p>
+    <p>On clean Aalto typing, Build 20 leads 98.0% to 97.3%. On noisy Aalto typing with missed spaces, it sits ahead by about a point, though the uncertainty range crosses zero so I'm not calling that slice yet. Because these three public slices overlap our development set, I treat them cautiously alongside the larger unseen test splits in Appendix A.</p>
   </section>
 
   <section>
     <h2>Why 91.6% to 96.9% changes how texting feels</h2>
-    <p>Five points sounds small until you count mistakes. Across 1,547 words from newer messages never used for training or tuning, fed as identical simulated taps to both keyboards in Apple's Simulator, Apple gets about 8 words in 100 wrong and Keys gets about 3. One caveat: Apple's keyboard ran fresh in the simulator without the words my own phone has learned over time, so it probably does slightly better in daily life (full breakdown in Table 1, Appendix A).</p>
-    <p>Most of my texts are six words long. Compounded across six words, about 2 in 5 texts need fixing on Apple's keyboard, against roughly 1 in 6 on Keys.<sup><a href="#n4">4</a></sup> On a twenty-word paragraph, the chance of every word landing cleanly more than triples, from 17% to 53%.</p>
+    <p>Five points sounds small until you count mistakes. Across 1,547 words from newer messages Keys never saw during training or tuning, fed as identical taps in Apple's Simulator, Apple gets about 8 words in 100 wrong. Keys gets about 3. One caveat: Apple's keyboard ran fresh without the words my own phone has learned over time, so it probably does slightly better in daily life (Table 1, Appendix A).</p>
+    <p>Most of my texts are six words long. Compounded across six words, roughly 2 in 5 texts need fixing on Apple's keyboard, against about 1 in 6 on Keys.<sup><a href="#n4">4</a></sup> On a twenty-word paragraph, the chance of every word landing cleanly more than triples, from 17% to 53%.</p>
     <figure>
       <p class="exh">Figure 4 · Estimated chance a message comes out with every word right</p>
       <svg viewBox="0 0 640 318" width="100%" role="img" aria-label="Chance a message comes out with every word right, by message length. At six words: Keys 83%, Apple 59%. At twenty words: Keys 53%, Apple 17%."><line x1="64" x2="612" y1="248.0" y2="248.0" stroke="var(--rule)" stroke-width="1"/><text x="54" y="253.0" text-anchor="end" font-size="14" fill="var(--muted)">0%</text><line x1="64" x2="612" y1="192.0" y2="192.0" stroke="var(--rule)" stroke-width="1"/><text x="54" y="197.0" text-anchor="end" font-size="14" fill="var(--muted)">25%</text><line x1="64" x2="612" y1="136.0" y2="136.0" stroke="var(--rule)" stroke-width="1"/><text x="54" y="141.0" text-anchor="end" font-size="14" fill="var(--muted)">50%</text><line x1="64" x2="612" y1="80.0" y2="80.0" stroke="var(--rule)" stroke-width="1"/><text x="54" y="85.0" text-anchor="end" font-size="14" fill="var(--muted)">75%</text><line x1="64" x2="612" y1="24.0" y2="24.0" stroke="var(--rule)" stroke-width="1"/><text x="54" y="29.0" text-anchor="end" font-size="14" fill="var(--muted)">100%</text><text x="64.0" y="270" text-anchor="middle" font-size="14" fill="var(--muted)">1</text><text x="208.2" y="270" text-anchor="middle" font-size="14" fill="var(--muted)">6</text><text x="323.6" y="270" text-anchor="middle" font-size="14" fill="var(--muted)">10</text><text x="467.8" y="270" text-anchor="middle" font-size="14" fill="var(--muted)">15</text><text x="612.0" y="270" text-anchor="middle" font-size="14" fill="var(--muted)">20</text><text x="338" y="306" text-anchor="middle" font-size="14" fill="var(--muted)">words in the message</text><line x1="208.2" x2="208.2" y1="24" y2="248" stroke="var(--muted)" stroke-dasharray="3 4" stroke-width="1"/><circle cx="208.2" cy="115.7" r="4.5" fill="var(--muted)"/><circle cx="208.2" cy="62.6" r="4.5" fill="var(--accent)"/><text x="218.2" y="52.6" font-size="14" fill="var(--accent)">83%</text><text x="218.2" y="110.0" font-size="14" fill="var(--muted)">59%</text><text x="214.2" y="38" font-size="13" fill="var(--muted)">my typical text</text><path d="M64.0,42.8 L92.8,60.1 L121.7,75.8 L150.5,90.3 L179.4,103.5 L208.2,115.7 L237.1,126.8 L265.9,137.0 L294.7,146.3 L323.6,154.8 L352.4,162.7 L381.3,169.8 L410.1,176.4 L438.9,182.4 L467.8,187.9 L496.6,193.0 L525.5,197.6 L554.3,201.8 L583.2,205.7 L612.0,209.3" fill="none" stroke="var(--muted)" stroke-width="2.5"/><path d="M64.0,30.9 L92.8,37.7 L121.7,44.2 L150.5,50.5 L179.4,56.6 L208.2,62.6 L237.1,68.3 L265.9,73.9 L294.7,79.3 L323.6,84.5 L352.4,89.6 L381.3,94.5 L410.1,99.2 L438.9,103.9 L467.8,108.3 L496.6,112.7 L525.5,116.9 L554.3,120.9 L583.2,124.9 L612.0,128.7" fill="none" stroke="var(--accent)" stroke-width="2.5"/><text x="612" y="110.0" text-anchor="end" font-size="15" font-weight="600" fill="var(--accent)">Keys (53%)</text><text x="612" y="231.3" text-anchor="end" font-size="15" font-weight="600" fill="var(--muted)">Apple (17%)</text></svg>
-      <figcaption>From the per-word rates in Table 1 in the appendix (96.9% vs 91.6%), assuming each word's error is independent. On an earlier set of messages, this estimate landed within a point of the measured result.</figcaption>
+      <figcaption>From the per-word rates in Table 1 in the appendix (96.9% against 91.6%), assuming each word's error is independent. On an earlier set of messages, this estimate landed within a point of the measured result.</figcaption>
     </figure>
-    <p>Retiring the spare phone leaves one asterisk on individual letter taps, before autocorrect runs. On sloppy taps, Keys moved from trailing Apple (6.6% wrong letters to Apple's 4.1% on a real iPhone in November) to roughly even at 3.8%—though because the spare phone is gone, Build 20's figure is an offline Swift replay of those exact 391 tap sequences rather than a fresh hardware run (Appendix B).</p>
+    <p>Retiring the spare phone leaves one asterisk on individual letter taps, before autocorrect runs. On sloppy taps in November, Keys trailed Apple on a real iPhone, getting 6.6% of letters wrong against Apple's 4.1%. Build 20 brings that down to 3.8%, roughly even with Apple. Because the spare phone is gone, though, Build 20's figure comes from replaying those exact 391 tap sequences offline through the app's Swift code instead of tapping physical glass (Appendix B).</p>
   </section>
 
   <section>
     <h2>The engineer mostly says no</h2>
     <p>I expected the loop to be about clever fixes. The most useful thing it does is refuse them.</p>
-    <p>One autocorrect upgrade fixed more typos overall, then split “soi”—as in khao soi—into “so I.” The guardrail threw it out automatically. And when a brand-new failure like “uou” turns up in my logs, I only have to notice it once before it becomes a permanent rule.</p>
-    <p>Plenty of smarter-sounding ideas met the same fate. A left-thumb offset fix nudged raw accuracy up, then broke the false-correction guardrail, so it runs log-only. A fast neural character corrector barely moved public accuracy, while a plain exact missed-space rule beat it handily at zero memory—so the neural model stayed on the shelf (Appendix E).</p>
+    <p>One autocorrect upgrade fixed more typos overall, then split “soi” (from khao soi) into “so I.” The guardrail threw it out automatically. And when a brand-new failure like “uou” turns up in my logs, I only have to notice it once before it becomes a permanent rule.</p>
+    <p>Plenty of smarter-sounding ideas met the same fate. A left-thumb offset fix nudged raw accuracy up, then broke the false-correction guardrail, so it runs log-only. A fast neural character corrector barely moved public accuracy, while a plain missed-space rule beat it handily at zero memory. The neural model stayed on the shelf (Appendix E).</p>
     <p>Most of what the agents try gets rejected, by rules I wrote once and never have to police by hand.</p>
   </section>
 
   <section>
     <h2>Try it on something</h2>
-    <p>You don't need a keyboard or a spare phone for this. Pick an annoyance you fix by hand every week. If it leaves a record you can export and runs on a system you're allowed to change, you can put a loop on it: log what happened, define “better” as one number, write down what must never get worse, and let coding agents iterate against a held-out test set. Appendix F has three starter ideas and a brief you can paste tonight.</p>
+    <p>You don't need a keyboard or a spare phone for this. Pick an annoyance you fix by hand every week. If it leaves a record you can export and runs on a system you're allowed to change, you can put a loop on it. Log what happened, define “better” as one number, write down what must never get worse, and let coding agents iterate against a held-out test set. Appendix F has three starter ideas and a brief you can paste tonight.</p>
     <p>Twenty builds in three weeks, and I still haven't written or read a line of the code.</p>
   </section>
 
@@ -1264,7 +1266,7 @@
     <p>For anyone who wants to check the work, and for agents. Unless noted otherwise, brackets are 95% Wilson score confidence intervals.</p>
 
     <h3>A. Head to head with Apple</h3>
-    <p>Every model scored below was trained strictly on a <code>train</code> split. Table 1 and the held-out <code>test</code> splits were never seen during training or tuning.</p>
+    <p>Every model scored below was trained strictly on a training split. Table 1 and the held-out test splits were never seen during training or tuning.</p>
     <figure>
       <p class="exh">Table 1 · Identical taps on newer messages Keys never trained on, in Apple's simulator</p>
       <div class="tablewrap"><table>
@@ -1276,26 +1278,33 @@
           <tr><td>My own words left alone</td><td class="n">40</td><td class="n">72.5% <span class="ci">(29)</span><br><span class="ci">[57.2, 83.9]</span></td><td class="n">100% <span class="ci">(40)</span><br><span class="ci">[91.2, 100]</span></td><td class="n win">100% <span class="ci">(40)</span><br><span class="ci">[91.2, 100]</span></td></tr>
         </tbody>
       </table></div>
-      <figcaption>Rust marks a Build 20 lead whose 95% interval does not overlap Apple's. Build 20's intervals still overlap November's 96.3% on this slice; clean-word retention overlaps Apple's (99.8% vs 99.1%) and stays plain. Apple's keyboard ran fresh, without words my phone has learned over time. The three subgroup rows below the total sum to 1,531 words; the remaining 16 are my own words that I also mistyped, where Build 20 fixed 10 of 16 (62.5% [38.6, 81.5]) and Apple fixed 5 of 16 (31.2% [14.2, 55.6]).</figcaption>
+      <figcaption>Rust marks a Build 20 lead whose 95% interval does not overlap Apple's. Clean-word retention overlaps Apple's (99.8% against 99.1%) and stays plain, and Build 20's intervals still overlap November's 96.3% on this slice. Apple's keyboard ran fresh, without words my phone has learned over time. The three subgroup rows below the total add up to 1,531 words. The remaining 16 words are personal words I also mistyped: Build 20 fixed 10 of 16 (62.5% [38.6, 81.5]) and Apple fixed 5 of 16 (31.2% [14.2, 55.6]).</figcaption>
     </figure>
-    <p><b>Full untouched personal test set.</b> On 7,633 held-out personal messages (58,825 words), Build 20 reached 96.99% word accuracy (up from Build 19's 96.75%) and cut false corrections by 10.4%, from 115 down to 103. It kept 95.5% of personal slang and fixed 68.8% of mistyped slang.</p>
-    <p><b>Public English vs Apple (development overlap, paired bootstrap 95% CIs).</b> These three slices overlap our development set, where Apple's Simulator outputs were recorded:</p>
+    <p><b>Full untouched personal test set.</b> Across 7,633 held-out personal messages (58,825 words), Build 20 reached 96.99% word accuracy, up from 96.75% in Build 19. False corrections dropped 10.4%, from 115 down to 103. Build 20 kept 95.5% of personal slang and fixed 68.8% of mistyped slang.</p>
+    <p><b>Public English against Apple.</b> Table 2 compares Build 20 against Apple's Simulator outputs across three public English slices. Because these slices overlap our development set, I treat them as supporting evidence rather than a blind test.</p>
+    <figure>
+      <p class="exh">Table 2 · Public English slices against Apple in the simulator (development overlap)</p>
+      <div class="tablewrap"><table>
+        <thead><tr><th>Public slice</th><th class="n">Apple</th><th class="n">Keys (Build 20)</th><th class="n">Lead (95% CI)</th></tr></thead>
+        <tbody>
+          <tr><td>Aalto, clean<br><span class="ci">300 messages</span></td><td class="n">97.34%<br><span class="ci">7.7 false / 1k</span></td><td class="n">97.95%<br><span class="ci">4.5 false / 1k</span></td><td class="n win">+0.61 pt<br><span class="ci">[+0.09, +1.16]</span></td></tr>
+          <tr><td>Aalto with touch noise<br><span class="ci">300 messages</span></td><td class="n">94.06%<br><span class="ci">6.8 false / 1k</span></td><td class="n">95.02%<br><span class="ci">4.6 false / 1k</span></td><td class="n">+0.96 pt<br><span class="ci">[−0.27, +2.22]</span></td></tr>
+          <tr><td>General texting<br><span class="ci">102 messages</span></td><td class="n">93.1%<br><span class="ci">15.3 false / 1k</span></td><td class="n">97.6%<br><span class="ci">2.8 false / 1k</span></td><td class="n win">+4.48 pt<br><span class="ci">[+3.02, +6.00]</span></td></tr>
+        </tbody>
+      </table></div>
+      <figcaption>Confidence intervals in Table 2 are paired bootstrap 95% intervals. Rust marks leads whose interval stays above zero. Sub-rows show false corrections per 1,000 words. On noisy Aalto typing with missed spaces, Build 20 fixed 80.8% of typos against Apple's 78.4%, up from Build 19's 92.6% word accuracy on that slice.</figcaption>
+    </figure>
+    <p><b>Untouched public test split.</b> On larger unseen public test sets where we did not run Apple's Simulator, Build 20 improved cleanly over Build 19:</p>
     <ul>
-      <li><b>Aalto, clean (300 messages):</b> Keys 97.95% vs Apple 97.34% (+0.61 pt [+0.09, +1.16]); false corrections 4.5 vs 7.7 per 1,000 words.</li>
-      <li><b>Aalto with phone touch noise and missed spaces (300 messages):</b> Keys 95.02% vs Apple 94.06% (+0.96 pt [−0.27, +2.22]); typos fixed 80.8% vs 78.4%; false corrections 4.6 vs 6.8 per 1,000. Build 19 had lost this slice at 92.6%.</li>
-      <li><b>General texting (102 messages):</b> Keys 97.6% vs Apple 93.1% (+4.48 pt [+3.02, +6.00]); false corrections 2.8 vs 15.3 per 1,000.</li>
+      <li><b>Aalto with touch noise (3,000 messages):</b> Word accuracy rose from 92.1% to 94.5%, a gain of 2.33 points. Typo fixes jumped from 68.9% to 78.4%, up 9.44 points.</li>
+      <li><b>Missed-space sentences (2,054 messages):</b> Automatic splits rose from 59.8% to 65.0%, up 5.23 points, and suggestion-bar reach rose from 77.8% to 80.2%. False split offers fell 24%, from 66 down to 50.</li>
     </ul>
-    <p><b>Untouched public test split (Build 20 vs Build 19).</b> These compare Build 20 against Build 19 on strictly unseen public test messages (no Apple run on this larger split):</p>
-    <ul>
-      <li><b>Aalto with touch noise (3,000 messages):</b> 92.1% → 94.5% (+2.33 pt); typos fixed 68.9% → 78.4% (+9.44 pt).</li>
-      <li><b>Missed-space sentences (2,054 messages):</b> auto-split rate 59.8% → 65.0% (+5.23 pt); suggestion-bar reach 77.8% → 80.2%; false split offers fell 24%, from 66 to 50.</li>
-    </ul>
-    <p><b>Pre-release gate.</b> Before any TestFlight upload, an automated gate runs 593 tests across the Swift engine, Python pipeline, iOS Simulator unit suites, and live Simulator end-to-end tests, plus a 64-canary privacy audit that blocks any personal word or model file from entering the app bundle.</p>
+    <p><b>Pre-release gate.</b> Before any TestFlight upload, an automated gate runs 593 tests across the Swift engine, the Python training pipeline, iOS Simulator unit suites, and live Simulator typing tests. A 64-canary privacy audit runs alongside it to block any personal word or model file from entering the app bundle.</p>
 
     <h3>B. Wrong letters on identical taps</h3>
-    <p>Table 2 isolates the touch model—which letter each tap becomes before autocorrect runs—across three 391-tap difficulty tiers.</p>
+    <p>Table 3 isolates the touch model, which decides what letter each tap becomes before autocorrect runs, across three 391-tap difficulty tiers.</p>
     <figure>
-      <p class="exh">Table 2 · Wrong letters on identical 391-tap sequences</p>
+      <p class="exh">Table 3 · Wrong letters on identical 391-tap sequences</p>
       <div class="tablewrap"><table>
         <thead><tr><th>Keyboard</th><th class="n">My pattern</th><th class="n">Key edges</th><th class="n">Sloppy</th></tr></thead>
         <tbody>
@@ -1304,56 +1313,57 @@
           <tr><td>Keys (Build 20)<br><span class="ci">Offline Swift replay</span></td><td class="n">0.3% <span class="ci">(1)</span><br><span class="ci">[0, 1.4]</span></td><td class="n">1.0% <span class="ci">(4)</span><br><span class="ci">[0.4, 2.6]</span></td><td class="n">3.8% <span class="ci">(15)</span><br><span class="ci">[2.3, 6.2]</span></td></tr>
         </tbody>
       </table></div>
-      <figcaption>391 letter taps per cell, aimed at visible keys. The first two rows were recorded on the spare iPhone in week one. Since I no longer keep a spare phone, the Build 20 row replays those exact 391 tap sequences offline through the Swift touch resolver and layout geometry shipped in the app—testing identical inputs through the real code, not physical screen glass or iOS touch hardware. Because Build 20's key-edge and sloppy intervals still overlap Apple's at 391 taps, the fair reading is even or slightly ahead.</figcaption>
+      <figcaption>391 letter taps per cell, aimed at visible keys. The first two rows were recorded on the spare iPhone in week one. Because I no longer keep a spare phone, the Build 20 row replays those exact 391 tap sequences offline through the Swift touch resolver and layout geometry shipped in the app. That tests identical inputs through the real code, though not physical screen glass or iOS touch hardware. Because Build 20's key-edge and sloppy intervals still overlap Apple's at 391 taps, the fair reading is even or slightly ahead.</figcaption>
     </figure>
     <p>Two changes closed the sloppy gap:</p>
     <ol>
-      <li><b>Soft prefix beam.</b> After one slipped tap—say “n” for “j” in “just”—the old next-letter prior went blank for the rest of the word. Now it sums over the handful of prefixes the taps could plausibly spell, capped so it never makes ending a word likelier than the typed prefix.</li>
-      <li><b>Cap-safe space boundary.</b> After a finished word, space still owns the gap below bottom-row keys, but only reaches up into a letter keycap if that letter is at least e<sup>−6</sup> less likely than ending the word. “See” plus a low tap on M stays “seem”; “thanks” plus a low tap on N is still a space.</li>
+      <li><b>Soft prefix beam.</b> After one slipped tap, like “n” instead of “j” in “just,” the old next-letter predictor went blank for the rest of the word. Now it sums over the handful of prefixes those taps could plausibly spell. A cap keeps it from ever making ending a word likelier than the letters already typed.</li>
+      <li><b>Cap-safe space boundary.</b> After a finished word, space still owns the gap below the bottom row of keys. It only reaches up into a letter keycap if that letter is roughly 400 times less likely (e<sup>−6</sup>) than ending the word. That way “see” plus a low tap on M stays “seem,” while “thanks” plus a low tap on N still registers as a space.</li>
     </ol>
-    <p><b>Real-phone zero-harm check.</b> Both changes broke 0 of 328 held-out labelled taps recorded on my everyday phone (258 letter taps, 70 spaces).</p>
+    <p><b>Real-phone zero-harm check.</b> Across 328 held-out labelled taps recorded on my everyday phone (258 letter taps and 70 spaces), both changes broke zero taps.</p>
 
     <h3>C. What's actually in the keyboard</h3>
-    <p>On every tap, five components answer one question: which word did I mean? A decoder weighs how closely my taps fit each candidate word against how likely that word is after what I've typed so far, searching roughly 121,000 English and personal words.</p>
+    <p>On every tap, five components answer one question: which word did I mean? A decoder searches roughly 121,000 English and personal words, weighing how closely my taps fit each candidate against how likely that word is after what I've typed so far.</p>
     <figure>
-      <p class="exh">Table 3 · The models inside Keys (Build 20)</p>
+      <p class="exh">Table 4 · The models inside Keys (Build 20)</p>
       <div class="tablewrap"><table>
         <thead><tr><th>Model</th><th>What it does</th><th>Trained on</th><th class="n">Size</th></tr></thead>
         <tbody>
-          <tr><td>Word-statistics models + voice list</td><td>Count which words follow which, plus a read-only 1,722-word allowlist (<code>protected_words.json</code>) that keeps autocorrect off my slang.</td><td>39M words of filtered Reddit, Hacker News, and Bluesky comments; my iMessages and ~150k words of Instagram DMs</td><td class="n">72 MB + 9 MB</td></tr>
+          <tr><td>Word-statistics models + voice list</td><td>Count which words follow which, plus a read-only 1,722-word allowlist (<code>protected_words.json</code>) that keeps autocorrect off my slang.</td><td>39 million words of filtered Reddit, Hacker News, and Bluesky comments; my iMessages and about 150,000 words of Instagram DMs</td><td class="n">72 MB + 9 MB</td></tr>
           <tr><td>Touch model</td><td>Scores each tap against nearby keys using key geometry, soft prefix priors, and the cap-safe space boundary.</td><td>Nothing: geometry plus the next-letter prior</td><td class="n">—</td></tr>
           <tr><td>Small neural predictor</td><td>An 8-layer, 19M-parameter distilled transformer filling the instant suggestion bar and rescoring known and unknown words.</td><td>My messages and public text, distilled from the personal model</td><td class="n">36 MB</td></tr>
-          <tr><td>Personal language model</td><td>Refines the suggestion bar asynchronously (140 ms deadline; skipped if late).</td><td>Packed 4-bit <code>SmolLM2-360M</code> fine-tuned on my writing</td><td class="n">228 MB</td></tr>
+          <tr><td>Personal language model</td><td>Refines the suggestion bar asynchronously under a 140 ms deadline, skipped if late.</td><td>Packed 4-bit <code>SmolLM2-360M</code> fine-tuned on my writing</td><td class="n">228 MB</td></tr>
           <tr><td>Swipe model</td><td>Turns swipe paths into letters over the combined vocabulary.</td><td>Simulated and recorded swipe paths</td><td class="n">1.3 MB</td></tr>
         </tbody>
       </table></div>
-      <figcaption>Sizes are files stored on the phone (plus 7 MB for the shared dictionary and 111 KB for the voice allowlist). “Distilled” means the 19M model learns by copying the larger model's next-word probabilities, keeping much of its judgment at a fraction of the cost. Nothing in the automated loop can edit <code>protected_words.json</code>.</figcaption>
+      <figcaption>Sizes are files stored on the phone. Two smaller files sit alongside them: 7 MB for the shared dictionary and 111 KB for the voice allowlist. “Distilled” means the 19M model learns by copying the larger model's next-word probabilities, keeping much of its judgment at a fraction of the cost. Nothing in the automated loop can edit <code>protected_words.json</code>.</figcaption>
     </figure>
 
     <h3>D. Runtime details for the 360M model</h3>
-    <p>Build 20 introduces a custom binary format (<code>KBNLM002</code>) with four engineering pieces:</p>
+    <p>Build 20 introduces a custom binary format (<code>KBNLM002</code>) built around four pieces:</p>
     <ul>
-      <li><b>Group-32 INT4 packing.</b> Every 32 weights share one scale factor, with 4 bits per weight executed by a custom C/NEON kernel in Swift.</li>
-      <li><b>Read-only memory mapping.</b> Mapping the 228 MB file read-only keeps weights on clean file-backed pages, leaving only the key-value cache and scratch buffers in writable RAM.</li>
-      <li><b>Pruned output head.</b> Trimming the output projection from 49,152 tokens to my top 16,384 sped up the head 3.2× at under 0.2 points of keystroke-savings cost.</li>
-      <li><b>Multi-token draft heads.</b> Three extra heads project ahead for multi-word drafting (bundled and verified, kept opt-in while phrase UX is still being tuned).</li>
+      <li><b>Group-32 4-bit packing.</b> Every 32 weights share one scale factor at 4 bits per weight, executed by a custom C kernel using ARM NEON vector instructions inside Swift.</li>
+      <li><b>Read-only memory mapping.</b> Mapping the 228 MB file read-only keeps model weights on clean file-backed pages. Only the key-value cache and scratch buffers sit in writable RAM.</li>
+      <li><b>Pruned output head.</b> Trimming the output projection from 49,152 tokens down to my top 16,384 sped up the final layer 3.2 times, costing under 0.2 points of keystroke savings.</li>
+      <li><b>Multi-token draft heads.</b> Three extra heads project ahead for multi-word drafting. They are bundled and verified, and kept opt-in while phrase display is still being tuned.</li>
     </ul>
-    <p>In a single-process release probe on an M3 Pro Mac loading the full keyboard engine plus the 360M refiner, incremental word-by-word inference takes <b>38 ms</b> median (<b>45 ms</b> at the 95th percentile, 0 of 16 misses under the 140 ms budget) at <b>28.7–29.5 MiB</b> total physical footprint (against 29.3 MiB for Build 19's 135M pack). On-iPhone latency is not separately measured here and will vary with device CPU and thermal state, which is why the live refiner runs asynchronously and drops any late reply.</p>
-    <p>On 500 frozen development messages (4,288 words) scored with an offline 8-path word beam, the exported 4-bit 360M model saves <b>57.1%</b> of keystrokes, within 1.8 points of the 4-billion-parameter <code>Qwen3-4B</code> teacher (<b>58.9%</b>). Live on the phone, the refiner runs a faster one-pass single-token filter to stay under its 140 ms budget, trading multi-token beam headroom for speed; on 250 held-out personal test messages in that live refiner mode, Build 20 sits roughly even with Build 19's 135M refiner (52.9% vs 52.7% keystrokes saved).</p>
+    <p>To check speed and memory, we ran a single-process release probe on an M3 Pro Mac loading the full keyboard engine plus the 360M refiner. Incremental prediction took a median of 38 ms per word and 45 ms at the 95th percentile, with zero misses across 16 steps under the 140 ms budget. Total physical footprint stayed between 28.7 and 29.5 MiB (about 30 MB), matching Build 19's 135M pack at 29.3 MiB. We did not separately time on-iPhone hardware, where speed varies with CPU load and heat, so the live refiner runs asynchronously and drops any late reply.</p>
+    <p>On 500 frozen development messages (4,288 words) scored with an offline 8-path word beam, the exported 4-bit 360M model saves 57.1% of keystrokes. That lands within 1.8 points of the 4-billion-parameter <code>Qwen3-4B</code> teacher at 58.9%.</p>
+    <p>Live on the phone, the refiner uses a faster one-pass filter to stay under its 140 ms deadline, trading multi-token beam headroom for speed. Across 250 held-out personal test messages in that live refiner mode, Build 20 sits roughly even with Build 19's 135M refiner, saving 52.9% of keystrokes against 52.7%.</p>
 
     <h3>E. What didn't work</h3>
     <ul>
-      <li><b><code>Qwen3-4B</code> as a phone replacement.</b> Roughly 10× larger than the 360M model for 1.8 more points of offline beam keystroke savings (58.9% vs 57.1%), and unguarded on autocorrect it fought my voice.</li>
-      <li><b>16 MB neural character denoiser.</b> Fast (3.4 ms per word) and losslessly quantized to 8 bits, yet added only +0.08 points of word accuracy on public English. Parked in favor of exact missed-space splitting (+5.2 points of auto-splits at 0 MB RAM).</li>
+      <li><b><code>Qwen3-4B</code> as a phone replacement.</b> It is roughly ten times larger than the 360M model for 1.8 more points of offline beam keystroke savings (58.9% against 57.1%). Unguarded on autocorrect, it also fought my voice.</li>
+      <li><b>16 MB neural character denoiser.</b> It ran quickly at 3.4 ms per word and compressed cleanly to 8 bits, yet added only 0.08 points of word accuracy on public English. We parked it in favor of exact missed-space splitting, which added 5.2 points of automatic splits at zero RAM cost.</li>
       <li><b>Multi-word phrases in slot 3.</b> Dedicating the third suggestion slot to a whole phrase lost keystrokes overall because it evicted a useful third single-word guess.</li>
-      <li><b>Left-thumb offset correction.</b> Slightly improved raw taps but added 1–2 false corrections per 1,000 words, breaking a guardrail. Kept log-only.</li>
-      <li><b>Scaling the 1.3 MB swipe model.</b> Feeding 913,000 extra public swipes into the tiny encoder hit a capacity wall; larger swipe gains needed a multi-model ensemble that doesn't fit yet, so the existing swipe model stayed put.</li>
+      <li><b>Left-thumb offset correction.</b> It slightly improved raw taps, then added 1 to 2 false corrections per 1,000 words and broke a guardrail. It stays log-only.</li>
+      <li><b>Scaling the 1.3 MB swipe model.</b> Feeding 913,000 extra public swipes into the tiny encoder hit a capacity wall. Larger swipe gains needed a multi-model ensemble that doesn't fit yet, so the existing swipe model stayed put.</li>
     </ul>
 
     <h3>F. Starting your own loop</h3>
     <p>The same loop fits any weekly annoyance that leaves an exportable log and runs on something you can change.</p>
     <figure>
-      <p class="exh">Table 4 · Other loops I'd try</p>
+      <p class="exh">Table 5 · Other loops I'd try</p>
       <div class="tablewrap"><table>
         <thead><tr><th>Annoyance</th><th>What to log</th><th>What “better” means</th><th>Guardrail (must not get worse)</th></tr></thead>
         <tbody>
@@ -1369,19 +1379,19 @@
       <p><b>Goal:</b> run an improvement loop on [PROJECT] so I fix [ANNOYANCE] less often by hand.</p>
       <p><b>Data:</b> logs of what happened and what I actually wanted are in [LOCATION / FORMAT].</p>
       <p><b>Splits:</b> split the logs chronologically into three parts—oldest 70% to build, middle 15% as a development split for iterating, and newest 15% as a held-out test set you never train on or inspect while tuning.</p>
-      <p><b>Metric &amp; guardrails:</b> build a baseline and score it on the development split using [METRIC, e.g. “share of transactions categorized the way I would have”]. Write a guardrail check that fails any change violating [GUARDRAILS].</p>
+      <p><b>Metric &amp; guardrails:</b> build a baseline and score it on the development split using [METRIC, for example “share of transactions categorized the way I would have”]. Write a guardrail check that fails any change violating [GUARDRAILS].</p>
       <p><b>Loop:</b> on the development split, inspect errors, propose one change, score it, and keep it only if the metric rises and every guardrail passes. Log every rejected attempt and why it failed.</p>
-      <p><b>Final report:</b> only once you finish iterating, run the winning version once on the untouched final 15% test split and report baseline vs final score with a 95% confidence interval, what shipped, what failed, and dead ends.</p>
+      <p><b>Final report:</b> only once you finish iterating, run the winning version once on the untouched final 15% test split. Report baseline against final score with a 95% confidence interval, plus what shipped, what failed, and dead ends.</p>
     </blockquote>
   </section>
 
   <div class="notes">
     <p class="lab">Notes</p>
     <ol>
-      <li id="n1">The hardware is all stuff I already owned: a MacBook, my everyday folding iPhone, and a gaming PC with an NVIDIA GPU that handles heavier model training.</li>
+      <li id="n1">The hardware is all stuff I already owned: a MacBook, my everyday folding iPhone, and a gaming desktop with an NVIDIA GPU that handles heavier model training.</li>
       <li id="n2">At Anthropic's published API prices, the initial four-day Claude build (including drafting the first version of this post) would have cost about $800, mostly from the lead agent rereading its own notes. Codex did a smaller share of that initial build and isn't counted.</li>
       <li id="n3">“Top-three accuracy” means the word I actually typed next appeared in the model's three highest-ranked guesses on held-out newer messages.</li>
-      <li id="n4">Figure 4 compounds Table 1's per-word rates assuming each word's error is independent (0.969<sup>6</sup> = 82.8% vs 0.916<sup>6</sup> = 59.1%). On an earlier set where I checked whole messages directly, that estimate landed within a point of the measured rate (57% and 67% predicted vs 56% and 66% measured).</li>
+      <li id="n4">Figure 4 compounds Table 1's per-word rates assuming each word's error is independent: 0.969<sup>6</sup> is 82.8% against 0.916<sup>6</sup> at 59.1%. On an earlier set where I checked whole messages directly, that estimate landed within a point of the measured result: 57% and 67% predicted against 56% and 66% measured.</li>
     </ol>
     <p class="colophon">Originally published November 20, 2026; rewritten December 7, 2026 after Build 20. The code lives in a private repository, since my personal data runs through it.</p>
   </div>
