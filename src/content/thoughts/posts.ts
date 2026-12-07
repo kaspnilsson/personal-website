@@ -14,10 +14,10 @@ export const thoughtPosts: ThoughtPost[] = [
   {
     slug: "machine-learning-engineer-in-my-pocket",
     title: "I have a machine learning engineer in my pocket",
-    date: "2026-11-20",
+    date: "2026-12-07",
     description:
-      "I built an iPhone keyboard trained on eight years of my own writing without writing a line of its code. Coding agents still work on it regularly.",
-    readingTime: "5 min read, plus a technical appendix",
+      "I had coding agents build and continuously improve an iPhone keyboard from my own tap logs—through 20 builds without writing or reading a line of its code.",
+    readingTime: "7 min read, plus a technical appendix",
   },
   {
     slug: "own-your-ai-memories",
