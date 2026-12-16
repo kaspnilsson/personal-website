@@ -25,13 +25,13 @@ function stockRow() {
   };
 }
 
-test('stock verification expires independently of each collection availability window', () => {
+test('stock verification and availability both honor collection freshnessHours', () => {
   const source = stockRow();
   assert.equal(expireStock(source, now), source);
   const stockBoundary = structuredClone(source);
-  stockBoundary.candidate.provenance.stockVerification.observedAt = atAge(24 * hour);
+  stockBoundary.candidate.provenance.stockVerification.observedAt = atAge(2 * hour);
   assert.equal(expireStock(stockBoundary, now).qualified, true);
-  stockBoundary.candidate.provenance.stockVerification.observedAt = atAge(24 * hour + 1);
+  stockBoundary.candidate.provenance.stockVerification.observedAt = atAge(2 * hour + 1);
   assert.equal(expireStock(stockBoundary, now).stockVerified, false);
   assert.equal(expireStock(stockBoundary, now).qualified, false);
   const availabilityBoundary = structuredClone(source);
@@ -64,12 +64,13 @@ test('missing, invalid, or future verification dates revoke positive stock claim
   }
 });
 
-test('stock expiry defaults to 24 hours, respects zero freshness, and never upgrades unverified rows', () => {
+test('stock expiry defaults to 168 hours (7 days), respects zero freshness, and never upgrades unverified rows', () => {
   const defaults = stockRow();
   delete defaults.candidate.collection;
-  defaults.candidate.availabilityCheckedAt = atAge(24 * hour);
+  defaults.candidate.availabilityCheckedAt = atAge(168 * hour);
+  defaults.candidate.provenance.stockVerification.observedAt = atAge(168 * hour);
   assert.equal(expireStock(defaults, now).qualified, true);
-  defaults.candidate.availabilityCheckedAt = atAge(24 * hour + 1);
+  defaults.candidate.availabilityCheckedAt = atAge(168 * hour + 1);
   assert.equal(expireStock(defaults, now).qualified, false);
   const immediate = stockRow();
   immediate.candidate.collection.freshnessHours = 0;
@@ -105,7 +106,7 @@ test('browser projection removes inventory identity and internal provenance whil
 
 test('expiry then browser projection preserves review state but removes stale stock qualification', () => {
   const source = stockRow();
-  source.candidate.provenance.stockVerification.observedAt = atAge(25 * hour);
+  source.candidate.provenance.stockVerification.observedAt = atAge(3 * hour);
   const projected = browserRow(expireStock(source, now));
   assert.equal(projected.qualified, false);
   assert.equal(projected.stockVerified, false);

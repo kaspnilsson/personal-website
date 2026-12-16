@@ -27,13 +27,13 @@ export function isAddedThisWeek(row, now = new Date()) {
 
 export function matchesCollectionView(row, view, now = new Date()) {
   if (view === 'triage') {
-    if (isUnavailable(row, now) || row.status === 'rejected') return false;
+    if (isUnavailable(row, now) || row.status === 'rejected' || row.status === 'liked' || row.status === 'watching') return false;
     const verdict = row.normalizedEditorialSummary?.verdict;
     if (verdict === 'pass') return false;
     if (row.latestCapture !== true) return false;
     return verdict === 'recommend' || verdict === 'research' || row.qualified === true || (row.score ?? 0) >= 85;
   }
-  if (view === 'qualified') return row.qualified;
+  if (view === 'qualified') return row.qualified && row.status !== 'liked' && row.status !== 'rejected';
   if (view === 'latest') return row.latestCapture === true;
   if (view === 'stretch') return row.candidate?.provenance?.stretchBudgetCandidate === true;
   if (view === 'auctions') return !!row.candidate?.auction || row.candidate?.dealEvidence?.saleType === 'auction';

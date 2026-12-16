@@ -59,12 +59,22 @@ function plainPrice(c) {
 const priceAmount = (amount, currency = 'JPY') => price({ priceOriginal: { amount, currency } });
 const currencyNote = () => (rates?.date ? `USD estimates use ECB reference rates from ${formatDate(`${rates.date}T12:00:00Z`)}. Fees, shipping, tax and card conversion charges are extra.` : 'USD conversions use the saved exchange-rate estimate. Fees, shipping and tax are extra.');
 
+function stockAgeLabel(ts) {
+  const ms = Date.parse(ts);
+  if (!Number.isFinite(ms)) return null;
+  const hours = Math.max(0, (Date.now() - ms) / HOUR);
+  if (hours < 2) return 'checked just now';
+  if (hours < 24) return `checked ${Math.round(hours)}h ago`;
+  return `checked ${Math.round(hours / 24)}d ago`;
+}
+
 function evidenceText(r) {
   const kind = evidenceKind(r);
   if (isAuction(r.candidate)) return 'Auction · confirm live status';
   if (kind === 'search-index') return 'Search lead';
   if (kind === 'stock-unconfirmed') return 'Stock unconfirmed';
-  return 'Item stock checked';
+  const age = stockAgeLabel(r.candidate.availabilityCheckedAt);
+  return age ? `Stock ${age}` : 'Item stock checked';
 }
 
 const measurementLabels = { chestInches: 'Chest · pit to pit', waistInches: 'Waist · circumference', inseamInches: 'Inseam', riseInches: 'Rise', hemInches: 'Hem · flat width', thighInches: 'Thigh · flat width', kneeInches: 'Knee · flat width', lengthInches: 'Length', outseamInches: 'Outseam', shoulderInches: 'Shoulder width', sleeveInches: 'Sleeve length' };
@@ -259,7 +269,7 @@ function gateChecks(r) {
   const stock = isUnavailable(r)
     ? { status: 'fail', mode: 'hard', key: 'Availability', detail: 'Reported unavailable' }
     : kind === 'stock-reported'
-      ? { status: 'pass', mode: 'hard', key: 'Availability', detail: 'Stock checked on item page' }
+      ? { status: 'pass', mode: 'hard', key: 'Availability', detail: stockAgeLabel(c.availabilityCheckedAt) ? `Item page ${stockAgeLabel(c.availabilityCheckedAt)}` : 'Stock checked on item page' }
       : { status: 'unknown', mode: 'hard', key: 'Availability', detail: kind === 'search-index' ? 'Search lead only' : 'Stock unconfirmed' };
   const overBudget = (r.cautions ?? []).some((s) => /^over max price/i.test(s)) || r.filterReason === 'Above configured budget';
   const budget = overBudget
@@ -556,11 +566,11 @@ const adapter = {
   legacySortKey: 'fieldnotes.sort.v2',
   defaultView: 'triage',
   views: [
-    { id: 'triage', title: 'To review', short: 'Review', description: 'Editorial picks, research leads, and top-scoring captures from the latest crawl — hiding passes so you can finish the queue.' },
+    { id: 'triage', title: 'To review', short: 'Review', description: 'Unreviewed editorial picks, research leads, and top-scoring captures from the latest crawl — saving, watching, or passing clears the queue.' },
     { id: 'latest', title: 'Latest crawl', short: 'Latest', description: 'Everything captured in the last search, including lower-scoring leads and passes.' },
     { id: 'liked', title: 'Saved', description: 'Pieces you saved for later.' },
     { id: 'watching', title: 'Watchlist', short: 'Watch', description: 'Pieces to revisit for price drops or auction ends.' },
-    { id: 'qualified', title: 'Shortlist', description: 'Pieces that pass every fit, style, editorial, and stock gate.' },
+    { id: 'qualified', title: 'Shortlist', description: 'New pieces that pass every fit, style, editorial, and stock gate. Already-saved picks live in Saved.' },
     { id: 'all', title: 'All discoveries', description: 'Every captured listing across crawls, including older and lower-scoring pieces.', group: 'more' },
     { id: 'stretch', title: 'Exceptional Acronym', description: 'Selected secondhand Acronym above your ¥90,000 routine ceiling. Stretch-budget research, not purchase recommendations.', group: 'more' },
     { id: 'auctions', title: 'Auction watch', description: 'Auction leads, with current bids kept separate from fixed prices. Ended auctions hide automatically.', group: 'more' },

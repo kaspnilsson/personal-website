@@ -51,6 +51,14 @@ test('clothing adapter uses clothing-native UX (split swipe, To review triage, f
         deal: { label: 'unknown', adjustment: 0, costCompleteness: 'listing-only', caveats: [] },
         normalizedEditorialSummary: { verdict: 'pass', rationale: 'Too expensive.', valueAssessment: 'High.', limitations: [] },
       },
+      {
+        candidate: { id: 'p3', brand: 'Tilak', title: 'Tilak Poutnik CAW', size: 'S', source: 'rakuten', url: 'https://item.rakuten.co.jp/shop/caw', priceOriginal: { amount: 49632, currency: 'JPY' }, condition: 'Used', measurements: { chestInches: 21.3 }, imageUrl: 'https://example.com/3.jpg', availabilityCheckedAt: '2026-12-06T00:00:00Z' },
+        score: 88, rankScore: 88, qualified: true, stockVerified: true, status: 'liked', latestCapture: true,
+        reasons: ['top-priority target: Poutnik CAW'],
+        cautions: [],
+        deal: { label: 'unknown', adjustment: 0, costCompleteness: 'listing-only', caveats: [] },
+        normalizedEditorialSummary: { verdict: 'recommend', rationale: 'Liked exact target.', valueAssessment: 'Fair.', limitations: [] },
+      },
     ],
   };
   try {
@@ -64,8 +72,10 @@ test('clothing adapter uses clothing-native UX (split swipe, To review triage, f
     assert.equal(clothing.splitSwipeCard, true);
     assert.equal(clothing.quickOpen, true);
     const loaded = await clothing.load();
-    assert.equal(clothing.count(loaded.items, 'triage'), 1, 'To review excludes editorial pass');
-    assert.equal(clothing.count(loaded.items, 'latest'), 2, 'Latest crawl keeps everything from the latest run');
+    assert.equal(clothing.count(loaded.items, 'triage'), 1, 'To review excludes editorial pass and already-liked items');
+    assert.equal(clothing.count(loaded.items, 'qualified'), 1, 'Shortlist excludes already-liked items so it surfaces net-new picks');
+    assert.equal(clothing.count(loaded.items, 'liked'), 1, 'Saved retains liked items');
+    assert.equal(clothing.count(loaded.items, 'latest'), 3, 'Latest crawl keeps everything from the latest run');
     const sorted = clothing.deckSort(loaded.items);
     assert.equal(sorted[0].id, 'p1', 'editorial recommend sorts ahead of a higher-score pass');
     assert.equal(sorted[0].swipeKicker, 'Tilak');
