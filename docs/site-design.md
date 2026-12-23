@@ -56,7 +56,7 @@ The Updates signup is for the music only, so it appears on the homepage alone (`
 
 ## One domain, separate things
 
-kasptrax.com hosts unrelated things that only share a domain: the music site (`/`, `/about`), the blog (`/thoughts`), and private pages (`/casa`, `/fieldnotes`). They never link to each other.
+kasptrax.com hosts unrelated things that only share a domain: the music site (`/`, `/about`), the blog (`/thoughts`), and private pages (`/casa`, `/fieldnotes`, `/listen`). They never link to each other.
 
 - The music pages carry the music identity (title, favicon, sharing card) through `musicMetadata` in `src/config/music-metadata.ts`. The root layout sets no identity.
 - The blog has its own header, footer, favicon, metadata and feed (`src/components/thoughts-chrome.tsx`, `src/app/thoughts/layout.tsx`). It shows no kasp logo, music link or music image, and nothing in the music pages links to it.
@@ -75,7 +75,7 @@ Casa and Fieldnotes keep the dark Renders chassis.
 
 ## Rules
 
-- Dark chassis (Casa, Fieldnotes): ground `#0a0a0a`, ink `#e5e5e5`, rules `#262626` and `#3a3a3a`. Pure white only on hover. No accent colours, gradients, radius or drop shadows in the interface.
+- Dark chassis (Casa, Fieldnotes, Listen): ground `#0a0a0a`, ink `#e5e5e5`, rules `#262626` and `#3a3a3a`. Pure white only on hover. No accent colours, gradients, radius or drop shadows in the interface.
 - Gibson Bold, uppercase, for headings and titles. JetBrains Mono for facts, labels, body and actions.
 - Motion is functional: transforms and opacity only, power-curve easing, reduced motion respected.
 - Show facts at rest. No placeholder releases, events or sets.
@@ -86,4 +86,4 @@ Add an entry to `src/data/releases.ts` with its public links and cover, and add 
 
 ## Private routes
 
-`/casa` and `/fieldnotes` never appear in public navigation, the sitemap or robots rules. Casa sets `noindex` metadata; Fieldnotes sends `X-Robots-Tag` and private cache headers. Fieldnotes' UI files live in `src/lib/fieldnotes/assets.json`.
+`/casa`, `/fieldnotes` and `/listen` never appear in public navigation, the sitemap or robots rules. Casa sets `noindex` metadata; Fieldnotes sends `X-Robots-Tag` and private cache headers. Fieldnotes' UI files live in `src/lib/fieldnotes/assets.json`.
