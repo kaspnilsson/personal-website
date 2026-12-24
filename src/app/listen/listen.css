@@ -1,0 +1,383 @@
+/* Listen: a private tool on the dark Renders chassis, like Casa. Built for a
+   phone held in one hand; wider screens only get more waveform. */
+
+.listen,
+.listen-gate {
+  color: var(--foreground);
+  font-size: 14px;
+  line-height: 1.6;
+}
+.listen {
+  max-width: 1100px;
+  margin: 0 auto;
+  padding: 0 max(20px, env(safe-area-inset-right)) calc(64px + env(safe-area-inset-bottom)) max(20px, env(safe-area-inset-left));
+  /* The page keeps its own place when notes arrive; see holdStill. */
+  overflow-anchor: none;
+}
+.listen h1,
+.listen h2,
+.listen-gate h1 {
+  font-family: var(--font-heading);
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: -0.02em;
+  text-transform: uppercase;
+}
+
+.listen-gate {
+  display: grid;
+  min-height: 100svh;
+  align-items: center;
+  padding: 80px 5vw;
+}
+.listen-gate-form {
+  display: grid;
+  gap: 12px;
+  width: min(100%, 460px);
+}
+.listen-gate h1 {
+  margin: 0 0 14px -0.04em;
+  font-size: clamp(48px, 9vw, 96px);
+}
+
+/* Controls */
+.listen-button {
+  min-height: 48px;
+  padding: 0 12px;
+  background: none;
+  color: inherit;
+  font-size: 13px;
+  line-height: 1.2;
+  cursor: pointer;
+  box-shadow: inset 0 0 0 1px var(--border-strong);
+  touch-action: manipulation;
+}
+.listen-button:hover {
+  box-shadow: inset 0 0 0 1px var(--foreground);
+}
+.listen-button--solid,
+.listen-button[aria-pressed="true"] {
+  background: var(--foreground);
+  color: var(--background);
+}
+.listen-button[aria-disabled="true"] {
+  opacity: 0.5;
+}
+.listen-link {
+  font-size: 12px;
+  letter-spacing: 0.04em;
+  text-transform: none;
+  text-decoration: underline;
+  text-decoration-color: #ffffff50;
+  text-underline-offset: 5px;
+  cursor: pointer;
+}
+/* 16px stops iPhones zooming in on focus. */
+.listen-input {
+  font-size: 16px;
+}
+textarea.listen-input {
+  display: block;
+  padding: 12px 14px;
+  line-height: 1.5;
+  resize: vertical;
+}
+.listen-quiet {
+  color: #a3a3a3;
+  font-size: 12px;
+}
+.listen-banner {
+  margin: 12px 0 0;
+  padding: 12px 14px;
+  box-shadow: inset 0 0 0 1px var(--border-strong);
+  font-size: 13px;
+}
+.listen-empty {
+  padding: 40vh 0 0;
+  text-align: center;
+}
+
+/* Tunes */
+.listen-tunes {
+  position: relative;
+  display: flex;
+  margin: 0 -20px;
+  padding: 8px 20px;
+  overflow-x: auto;
+  border-bottom: 1px solid var(--border);
+  scrollbar-width: none;
+}
+.listen-tunes[hidden] {
+  display: none;
+}
+.listen-tunes::-webkit-scrollbar {
+  display: none;
+}
+.listen-tunes button {
+  display: grid;
+  flex: 0 0 52px;
+  min-height: 56px;
+  align-content: center;
+  justify-items: center;
+  color: #a3a3a3;
+  cursor: pointer;
+}
+.listen-tunes strong {
+  font-family: var(--font-heading);
+  font-size: 20px;
+  line-height: 1.1;
+}
+.listen-tunes span {
+  height: 16px;
+  font-size: 12px;
+  line-height: 16px;
+}
+.listen-tunes button[aria-current] {
+  background: var(--foreground);
+  color: var(--background);
+}
+.listen-tunes button:focus-visible {
+  outline-offset: -4px;
+}
+
+.listen-head {
+  padding: 20px 0 16px;
+}
+.listen-head h1 {
+  font-size: clamp(30px, 8vw, 52px);
+  overflow-wrap: anywhere;
+}
+.listen-version {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 18px;
+  margin-top: 10px;
+}
+.listen-version select {
+  width: auto;
+  max-width: 100%;
+  min-height: 44px;
+  background: var(--background);
+}
+.listen-info {
+  max-width: 62ch;
+  margin-top: 6px;
+  color: #a3a3a3;
+  font-size: 13px;
+}
+
+/* Waveform: edge to edge on phones */
+.listen-wave {
+  margin: 0 -20px;
+}
+.listen-wave-frame {
+  --played: 0%;
+  position: relative;
+  height: 170px;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.listen-wave canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.listen-wave-played {
+  clip-path: inset(0 calc(100% - var(--played)) 0 0);
+}
+.listen-playhead,
+.listen-pin {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  margin-left: -1px;
+  background: #fff;
+  pointer-events: none;
+}
+.listen-playhead {
+  left: var(--played);
+}
+.listen-pin {
+  width: 1px;
+  margin-left: 0;
+  opacity: 0.9;
+}
+.listen-pin::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: -5px;
+  width: 11px;
+  height: 11px;
+  background: #fff;
+  box-shadow: 0 0 0 2px var(--background);
+}
+.listen-pin.is-other::before {
+  background: var(--background);
+  box-shadow: inset 0 0 0 2px #fff, 0 0 0 2px var(--background);
+}
+.listen-pin.is-done {
+  opacity: 0.4;
+}
+.listen-bars {
+  position: relative;
+  height: 22px;
+  overflow: hidden;
+  color: #a3a3a3;
+  font-size: 12px;
+  line-height: 22px;
+}
+.listen-bars span {
+  position: absolute;
+  padding-left: 4px;
+  border-left: 1px solid var(--border-strong);
+}
+
+.listen-now {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 16px;
+  margin-top: 10px;
+}
+.listen-clock {
+  font-family: var(--font-heading);
+  font-size: 60px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+.listen-transport {
+  display: grid;
+  grid-template-columns: 1fr 1.5fr 1fr;
+  gap: 8px;
+  margin: 12px 0;
+}
+.listen-transport .listen-button {
+  min-height: 68px;
+}
+.listen-transport .listen-play {
+  font-family: var(--font-heading);
+  font-size: 24px;
+  font-weight: 700;
+}
+
+/* Writing */
+.listen-form {
+  display: grid;
+  gap: 10px;
+  margin-top: 24px;
+}
+.listen-form-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0 16px;
+  min-height: 44px;
+}
+.listen h2 {
+  font-size: 20px;
+}
+.listen-form-head h2 {
+  text-transform: none;
+  letter-spacing: 0;
+}
+.listen-form-head small {
+  font-weight: 400;
+}
+.listen-form-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr 2fr;
+  gap: 8px;
+}
+.listen-next {
+  width: 100%;
+  margin-top: 20px;
+  font-size: 13px;
+  letter-spacing: 0;
+  text-align: left;
+  text-transform: none;
+}
+
+/* Notes */
+.listen-notes {
+  margin-top: 40px;
+}
+.listen-note {
+  padding: 8px 0 10px;
+  border-top: 1px solid var(--border-strong);
+}
+.listen-notes > h2 {
+  margin-bottom: 14px;
+}
+.listen-note-time {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 14px;
+  width: 100%;
+  min-height: 48px;
+  text-align: left;
+  cursor: pointer;
+}
+.listen-note-time strong {
+  font-family: var(--font-heading);
+  font-size: 24px;
+  line-height: 1;
+}
+.listen-tag {
+  padding: 1px 8px;
+  box-shadow: inset 0 0 0 1px var(--border-strong);
+  font-size: 12px;
+}
+.listen-text {
+  max-width: 66ch;
+  font-size: 15px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.listen-note.is-done > .listen-text,
+.listen-note.is-done > .listen-note-time {
+  color: #a3a3a3;
+}
+.listen-thread {
+  display: grid;
+  gap: 12px;
+  margin: 12px 0 4px;
+  padding-left: 14px;
+  border-left: 1px solid var(--border-strong);
+}
+.listen-thread strong {
+  color: var(--foreground);
+  font-weight: 400;
+}
+.listen-reply {
+  display: grid;
+  gap: 8px;
+  margin-top: 12px;
+}
+.listen-note-actions,
+.listen-failed {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 22px;
+}
+.listen-note-actions button {
+  min-width: 44px;
+}
+.listen-failed p {
+  flex-basis: 100%;
+}
+
+@media (min-width: 900px) {
+  .listen-wave,
+  .listen-tunes {
+    margin-right: 0;
+    margin-left: 0;
+  }
+}
