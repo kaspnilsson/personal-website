@@ -8,6 +8,7 @@ Kasp's website: releases, links and email updates, built on the renders.nyc desi
 | `/about` | Bio, bookings contact and profiles |
 | `/casa` | Private guest guide (not linked or indexed) |
 | `/fieldnotes` | Private clothing archive (see `docs/fieldnotes.md`) |
+| `/listen` | Private listening notes and their API (see `docs/listen-api.md`) |
 
 ```bash
 npm install
